@@ -48,6 +48,18 @@
       latar.querySelector('button').focus();
     });
   }
+  /* dialog dengan beberapa pilihan; hasil = nilai pilihan, atau null bila batal */
+  function pilihan(pesan, daftar) {
+    return new Promise(function (ok) {
+      var latar = el('div', { class: 'tanya', role: 'alertdialog', 'aria-modal': 'true' });
+      function tutup(v) { latar.remove(); ok(v); }
+      latar.appendChild(el('div', { class: 'tanya-isi' }, [el('p', { text: pesan }), el('div', { class: 'aksi kolom' },
+        daftar.map(function (d, i) { return el('button', { class: i ? 'btn sek' : 'btn', type: 'button', text: d[1], onclick: function () { tutup(d[0]); } }); })
+          .concat([el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: function () { tutup(null); } })]))]));
+      document.body.appendChild(latar);
+      latar.querySelector('button').focus();
+    });
+  }
   function dalamPratinjau() { try { return window.self !== window.top; } catch (e) { return true; } }
   function show(v) {
     ['vLogin', 'vHome', 'vLok', 'vRekap'].forEach(function (x) { $(x).hidden = x !== v; });
@@ -554,7 +566,8 @@
       S.doc = d; S.induk = null; bangunJejak(d);
       tarikServer(id);
       var akhir = d.tiang.filter(function (t) { return !t.dihapus; }).slice(-1)[0];
-      if (akhir) S.induk = akhir.id;
+      var cabang = d.tiang.filter(function (t) { return !t.dihapus && (t.posisi === 'CABANG' || t.posisi === 'AWAL'); }).slice(-1)[0];
+      if (akhir && akhir.posisi !== 'AKHIR') S.induk = akhir.id; else if (cabang) S.induk = cabang.id;
       show('vLok'); judulLokasi(); pilihTab('tPeta');
       setTimeout(function () { siapkanPeta(); gambar(true); if (tabAwal) pilihTab(tabAwal); }, 30);
     }).catch(function (e) { toast('Tidak bisa membuka lokasi: ' + e.message); });
@@ -615,7 +628,7 @@
     L.control.zoom({ position: 'bottomright' }).addTo(S.peta);
     S.lapis = L.layerGroup().addTo(S.peta);
     S.peta.on('click', function (e) {
-      if (S.sambung) { S.sambung = null; gambar(); toast('Menyambung dibatalkan.'); return; }
+      if (S.sambung || S.pindah) { S.sambung = null; S.pindah = null; gambar(); toast('Dibatalkan.'); return; }
       if (S.mode !== 'plot' || !S.doc) return;
       if (S.objek === 'rumah') tambahRumah(e.latlng.lat, e.latlng.lng, 'PLOT', null);
       else tambahTiang(e.latlng.lat, e.latlng.lng, 'PLOT', null);
@@ -675,6 +688,23 @@
       });
     });
   }
+  /* lepas gawang masuk ke tiang t, lalu sambungkan dari sumber baru (mis. T14 dipindah dari T13 ke T07) */
+  function pindahSambungan(t, sumber) {
+    var c = cuplik(), now = Date.now();
+    var masuk = S.doc.gawang.filter(function (g) { return !g.dihapus && g.ke === t.id; });
+    var jenis = (masuk[0] || {}).jenis || S.jenis, lama = [];
+    masuk.forEach(function (g) { g.dihapus = true; g.updated_at = now; var a = cariTiang(g.dari); if (a) lama.push(a); });
+    var sudah = S.doc.gawang.some(function (g) { return !g.dihapus && ((g.dari === sumber.id && g.ke === t.id) || (g.dari === t.id && g.ke === sumber.id)); });
+    var g = sudah ? null : gawangBaru(sumber, t, jenis);
+    catatKoreksi(t, 'sambungan dipindah ke ' + sumber.no);
+    S.induk = t.id;
+    simpan(S.doc).then(function () {
+      var ujung = lama.filter(function (a) { return S.doc.gawang.filter(function (x) { return !x.dihapus && (x.dari === a.id || x.ke === a.id); }).length === 1; }).map(function (a) { return a.no; });
+      gambar();
+      toast((lama.length ? 'Gawang ' + lama.map(function (a) { return a.no; }).join(', ') + '-' + t.no + ' dilepas. ' : '') + (g ? 'Gawang ' + sumber.no + '-' + t.no + ' ' + Rules.panjangPakai(g) + ' m dibuat.' : '') +
+        (ujung.length ? ' ' + ujung.join(', ') + ' kini menjadi ujung (dead end).' : ''), { label: 'Urungkan', fn: function () { urungkan(c, 'Sambungan dikembalikan.'); } });
+    });
+  }
   function sambungkan(a, b) {
     var ada = S.doc.gawang.some(function (g) { return !g.dihapus && ((g.dari === a.id && g.ke === b.id) || (g.dari === b.id && g.ke === a.id)); });
     if (ada) { toast('Gawang ' + a.no + '-' + b.no + ' sudah ada.'); return; }
@@ -709,7 +739,7 @@
       var cls = 'tiang-ikon' + (t.status_aset === 'EKSISTING' ? ' eks' : '') + (t.id === S.induk ? ' induk' : '') + (Number(t.trafo_kva) > 0 ? ' trafo' : '');
       var geser = S.geser === t.id;
       if (geser) cls += ' geser';
-      if (S.sambung === t.id) cls += ' geser';
+      if (S.sambung === t.id || S.pindah === t.id) cls += ' geser';
       var m = L.marker([t.lat, t.lon], { icon: L.divIcon({ className: '', html: '<div class="' + cls + '"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }), keyboard: true, title: t.no, draggable: bolehUbah(), autoPan: true })
         .addTo(S.lapis);
       var baruDiseret = false, garisIkut = [];
@@ -717,6 +747,7 @@
         L.DomEvent.stopPropagation(e);
         if (baruDiseret) return;
         if (S.sambung) { var a = cariTiang(S.sambung); S.sambung = null; if (a && a.id !== t.id) sambungkan(a, t); else gambar(); return; }
+        if (S.pindah) { var tj = cariTiang(S.pindah); S.pindah = null; if (tj && tj.id !== t.id) pindahSambungan(tj, t); else gambar(); return; }
         bukaTiang(t);
       });
       m.on('dragstart', function () { // gawang terkait ikut bergerak selama diseret
@@ -762,7 +793,7 @@
   }
   $('bInduk').addEventListener('click', function () {
     if (!S.induk) { toast('Belum ada induk. Ketuk sebuah tiang lalu pilih "Jadikan induk".'); return; }
-    S.induk = null; gambar(); toast('Induk dilepas. Tiang berikutnya berdiri sendiri (titik awal baru).');
+    S.induk = null; S.lepasManual = true; gambar(); toast('Induk dilepas. Tiang berikutnya berdiri sendiri (titik awal baru).');
   });
   $('bLokasiSaya').addEventListener('click', function () {
     if (!navigator.geolocation) { toast('GPS tidak tersedia di perangkat ini.'); return; }
@@ -820,22 +851,43 @@
     tiangAktif().forEach(function (t) { var m = String(t.no || '').match(/(\d+)/); if (m) n = Math.max(n, +m[1]); });
     return 'T' + String(n + 1).padStart(2, '0');
   }
+  function terdekat(lat, lon, kecuali) {
+    var best = null, dm = 1e12;
+    tiangAktif().forEach(function (t) { if (t.id === kecuali) return; var d = Rules.jarak(t, { lat: lat, lon: lon }); if (d < dm) { dm = d; best = t; } });
+    return best ? { t: best, d: dm } : null;
+  }
   function tambahTiang(lat, lon, sumber, akurasi) {
     if (!bolehUbah()) { toast('Lokasi sudah dikunci.'); return; }
-    var now = Date.now();
-    var t = { id: uid('TG'), lokasi_id: S.doc.lokasi.id, no: nomorBerikut(), lat: lat, lon: lon, akurasi: akurasi, sumber_koordinat: sumber,
-      status_aset: 'BARU', material: S.doc.lokasi.material_default || 'BETON', kode_tiang: '', trafo_kva: 0, trafo_kons: '', fco: false, schoor: 'auto',
-      catatan: '', foto: [], kons: [], kons_off: [], created_at: now, updated_at: now };
-    S.doc.tiang.push(t);
-    var pesan = t.no + ' ditambahkan';
     var ind = S.induk && cariTiang(S.induk);
-    if (ind && !ind.dihapus) {
-      if (Rules.jarak(ind, t) < 3) { S.doc.tiang.pop(); toast('Terlalu dekat dengan ' + ind.no + ' (kurang dari 3 m). Untuk memindah tiang, seret simbolnya.'); return; }
-      var g = gawangBaru(ind, t, S.jenis);
-      pesan += ', gawang ' + ind.no + '-' + t.no + ' ' + Rules.panjangPakai(g) + ' m';
-    }
-    S.induk = t.id;
-    simpan(S.doc).then(function () { gambar(); toast(pesan); });
+    if (ind && (ind.dihapus || ind.posisi === 'AKHIR')) ind = null;
+    var titik = { lat: lat, lon: lon }, dekat = terdekat(lat, lon);
+    if (ind && Rules.jarak(ind, titik) < 3) { toast('Terlalu dekat dengan ' + ind.no + ' (kurang dari 3 m). Untuk memindah tiang, seret simbolnya.'); return; }
+    var maks = (MASTER.konstanta && MASTER.konstanta.gawang_maks) || 60, jauh = Math.max(maks * 1.5, 80);
+    var keputusan;
+    if (ind && Rules.jarak(ind, titik) > jauh) {
+      // gawang dari induk terlalu panjang: kemungkinan surveyor memulai cabang baru
+      var opsiS = [];
+      if (dekat && dekat.t.id !== ind.id && dekat.t.posisi !== 'AKHIR') opsiS.push(['dekat', 'Sambung ke ' + dekat.t.no + ' (terdekat, ' + Math.round(dekat.d) + ' m)']);
+      opsiS.push(['induk', 'Sambung ke ' + ind.no + ' (' + Math.round(Rules.jarak(ind, titik)) + ' m)']);
+      opsiS.push(['lepas', 'Tanpa sambungan (tiang awal baru)']);
+      keputusan = pilihan('Jarak dari tiang induk ' + ind.no + ' ' + Math.round(Rules.jarak(ind, titik)) + ' m, melebihi ' + jauh + ' m. Tiang ini disambung ke mana?', opsiS);
+    } else keputusan = Promise.resolve(ind ? 'induk' : (dekat && !S.induk && S.lepasManual ? 'lepas' : 'induk'));
+    keputusan.then(function (k) {
+      if (!k) return;
+      var dari = k === 'dekat' ? dekat.t : (k === 'induk' ? ind : null);
+      var now = Date.now();
+      var t = { id: uid('TG'), lokasi_id: S.doc.lokasi.id, no: nomorBerikut(), lat: lat, lon: lon, akurasi: akurasi, sumber_koordinat: sumber,
+        status_aset: 'BARU', material: S.doc.lokasi.material_default || 'BETON', kode_tiang: '', trafo_kva: 0, trafo_kons: '', fco: false, schoor: 'auto',
+        catatan: '', foto: [], kons: [], kons_off: [], posisi: dari ? '' : 'AWAL', created_at: now, updated_at: now };
+      S.doc.tiang.push(t);
+      var pesan = t.no + ' ditambahkan';
+      if (dari) {
+        var g = gawangBaru(dari, t, S.jenis);
+        pesan += ', gawang ' + dari.no + '-' + t.no + ' ' + Rules.panjangPakai(g) + ' m';
+      } else pesan += ' sebagai tiang awal (belum tersambung)';
+      S.induk = t.id; S.lepasManual = false;
+      simpan(S.doc).then(function () { gambar(); toast(pesan); });
+    });
   }
   function gawangBaru(a, b, jenis) {
     var g = { id: uid('GW'), lokasi_id: S.doc.lokasi.id, dari: a.id, ke: b.id, jenis: jenis, status_aset: 'BARU',
@@ -858,6 +910,20 @@
       t._sudut !== null && t._sudut !== undefined ? 'sudut ' + t._sudut + '°' : null, t.akurasi ? 'GPS ±' + t.akurasi + ' m' : (t.sumber_koordinat === 'PLOT' ? 'diplot di peta' : null)].filter(Boolean).join(' · ');
     f.appendChild(el('div', { class: 'kecil', text: info }));
     if (an.grup === '-' && tiangAktif().length > 1 && !dis) f.appendChild(el('div', { class: 'kons-info', text: t.no + ' belum tersambung ke jaringan. Pakai "Sambungkan ke tiang lain" lalu ketuk tiang tujuannya.' }));
+    /* posisi tiang dalam jaringan: menentukan dari mana tarikan berikutnya dimulai */
+    var POSISI = [['', 'Otomatis (lanjut dari tiang ini)'], ['AWAL', 'Tiang awal'], ['CABANG', 'Tiang percabangan'], ['AKHIR', 'Tiang akhir (jaringan berhenti)']];
+    f.appendChild(el('label', {}, ['Posisi tiang', opsi(el('select', { disabled: dis, onchange: function () {
+      var v = this.value; t.posisi = v; t.updated_at = Date.now(); catatKoreksi(t, 'posisi tiang');
+      var pesan;
+      if (v === 'AKHIR') {
+        if (S.induk === t.id) S.induk = null;
+        var cab = tiangAktif().filter(function (x) { return x.posisi === 'CABANG' && x.id !== t.id; }).slice(-1)[0];
+        if (cab && !S.induk) S.induk = cab.id;
+        pesan = 'Jaringan berhenti di ' + t.no + '. ' + (S.induk ? 'Tiang berikutnya menyambung dari ' + cariTiang(S.induk).no + '.' : 'Pilih tiang percabangan untuk tarikan berikutnya.');
+      } else if (v === 'CABANG' || v === 'AWAL') { S.induk = t.id; pesan = 'Tiang berikutnya yang diplot langsung menyambung dari ' + t.no + '.'; }
+      else pesan = 'Posisi ' + t.no + ' otomatis.';
+      simpan(S.doc).then(function () { gambar(); bukaTiang(t); toast(pesan); });
+    } }), t.posisi || '', POSISI)]));
     function ubah(k, v, hitungUlang) { t[k] = v; t.updated_at = Date.now(); catatKoreksi(t, k); simpan(S.doc).then(function () { gambar(); if (hitungUlang) bukaTiang(t); }); }
     var no = el('input', { value: t.no, disabled: dis, onchange: function () { ubah('no', this.value.trim() || t.no); } });
     f.appendChild(el('div', { class: 'baris2' }, [
@@ -990,6 +1056,11 @@
 
     f.appendChild(el('div', { class: 'aksi' }, [
       el('button', { class: 'btn', type: 'button', text: 'Jadikan induk', onclick: function () { S.induk = t.id; gambar(); tutupSheet(); toast(t.no + ' menjadi induk gawang berikutnya.'); } }),
+      dis ? null : el('button', { class: 'btn sek', type: 'button', text: 'Pindahkan sambungan', title: 'Lepas gawang masuk dari tiang sebelumnya lalu sambungkan ke tiang lain', onclick: function () {
+        S.pindah = t.id; S.sambung = null; tutupSheet(); pilihTab('tPeta'); gambar();
+        var lama = S.doc.gawang.filter(function (g) { return !g.dihapus && g.ke === t.id; }).map(function (g) { var a = cariTiang(g.dari); return a ? a.no : ''; }).filter(Boolean);
+        toast('Ketuk tiang yang menjadi sumber ' + t.no + (lama.length ? ' (gawang dari ' + lama.join(', ') + ' akan dilepas)' : '') + '. Ketuk peta kosong untuk batal.');
+      } }),
       dis ? null : el('button', { class: 'btn sek', type: 'button', text: 'Sambungkan ke tiang lain', onclick: function () {
         S.sambung = t.id; tutupSheet(); pilihTab('tPeta'); gambar();
         toast('Ketuk tiang yang akan disambung dengan ' + t.no + '. Ketuk peta kosong untuk batal.');

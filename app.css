@@ -343,3 +343,6 @@ table{border-collapse:collapse;width:100%}
   .panel-tabel{padding:12px}
   .tabel-rekap .beku1{min-width:120px;max-width:150px}
 }
+
+.tanya .aksi.kolom{flex-direction:column;align-items:stretch}
+.tanya .aksi.kolom .btn{width:100%}
