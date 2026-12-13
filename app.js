@@ -26,7 +26,11 @@
   function fmt(n, d) { return Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: d === undefined ? 2 : d, minimumFractionDigits: d === undefined ? 0 : d }); }
   function rp(n) { return 'Rp' + fmt(n, 0); }
   var tTmr;
-  function toast(t) { var e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(tTmr); tTmr = setTimeout(function () { e.hidden = true; }, 3500); }
+  function toast(t, aksi) {
+    var e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(tTmr);
+    if (aksi) e.appendChild(el('button', { class: 'toast-aksi', type: 'button', text: aksi.label, onclick: function () { e.hidden = true; clearTimeout(tTmr); aksi.fn(); } }));
+    tTmr = setTimeout(function () { e.hidden = true; }, aksi ? (aksi.lama || 7000) : 3500);
+  }
   function unduh(nama, isi, tipe) {
     if (dalamPratinjau()) { toast('Unduhan tidak tersedia di pratinjau ini. Di aplikasi terpasang tombol ini menyimpan berkas.'); return; }
     var b = isi instanceof Blob ? isi : new Blob([isi], { type: tipe || 'application/json' });
@@ -263,6 +267,7 @@
     L.control.zoom({ position: 'bottomright' }).addTo(S.peta);
     S.lapis = L.layerGroup().addTo(S.peta);
     S.peta.on('click', function (e) {
+      if (S.sambung) { S.sambung = null; gambar(); toast('Menyambung dibatalkan.'); return; }
       if (S.mode !== 'plot' || !S.doc) return;
       if (S.objek === 'rumah') tambahRumah(e.latlng.lat, e.latlng.lng, 'PLOT', null);
       else tambahTiang(e.latlng.lat, e.latlng.lng, 'PLOT', null);
@@ -282,6 +287,56 @@
     });
   }
   function tiangAktif() { return S.doc.tiang.filter(function (t) { return !t.dihapus; }); }
+  /* cuplikan tiang + gawang sebelum perubahan, supaya geser atau hapus yang keliru bisa diurungkan */
+  function cuplik() { return JSON.stringify({ tiang: S.doc.tiang, gawang: S.doc.gawang, induk: S.induk }); }
+  function urungkan(c, pesan) {
+    var o = JSON.parse(c), now = Date.now();
+    o.tiang.forEach(function (t) { t.updated_at = now; }); o.gawang.forEach(function (g) { g.updated_at = now; });
+    // gawang yang dibuat setelah cuplikan ditandai hapus (bukan dibuang) agar ikut tersinkron ke server
+    S.doc.gawang.forEach(function (g) { if (!o.gawang.some(function (x) { return x.id === g.id; })) { g.dihapus = true; g.updated_at = now; o.gawang.push(g); } });
+    S.doc.tiang = o.tiang; S.doc.gawang = o.gawang; S.induk = o.induk;
+    simpan(S.doc).then(function () { gambar(); toast(pesan || 'Perubahan diurungkan.'); });
+  }
+  /* hapus tiang tanpa memutus jaringan: tiang sebelum dan sesudahnya disambung langsung */
+  function rencanaHapus(t) {
+    var gw = S.doc.gawang.filter(function (g) { return !g.dihapus && (g.dari === t.id || g.ke === t.id); });
+    var ortu = gw.filter(function (g) { return g.ke === t.id; }).map(function (g) { return { tg: cariTiang(g.dari), g: g }; }).filter(function (x) { return x.tg && !x.tg.dihapus; });
+    var anak = gw.filter(function (g) { return g.dari === t.id; }).map(function (g) { return { tg: cariTiang(g.ke), g: g }; }).filter(function (x) { return x.tg && !x.tg.dihapus; });
+    var pusat = ortu[0] || anak[0] || null, sambung = [];
+    ortu.concat(anak).forEach(function (x) { if (pusat && x.tg.id !== pusat.tg.id) sambung.push({ dari: pusat.tg, ke: x.tg, contoh: x.g }); });
+    return { gawang: gw, pusat: pusat, sambung: sambung };
+  }
+  function hapusTiang(t) {
+    var r = rencanaHapus(t), c = cuplik();
+    var teks = 'Hapus ' + t.no + '?' + (r.sambung.length ? ' ' + r.sambung.map(function (x) { return x.dari.no + '-' + x.ke.no; }).join(', ') + ' akan disambung langsung agar jaringan tidak terputus.' : '');
+    return tanya(teks, 'Hapus').then(function (v) {
+      if (!v) return false;
+      var now = Date.now();
+      t.dihapus = true; t.updated_at = now; catatKoreksi(t, 'tiang dihapus');
+      r.gawang.forEach(function (g) { g.dihapus = true; g.updated_at = now; });
+      r.sambung.forEach(function (x) {
+        var g = gawangBaru(x.dari, x.ke, x.contoh.jenis);
+        g.status_aset = x.contoh.status_aset;
+      });
+      // tiang berikutnya tetap tersambung: induk pindah ke tiang sebelumnya
+      if (S.induk === t.id || !S.induk || !cariTiang(S.induk) || cariTiang(S.induk).dihapus) S.induk = r.pusat ? r.pusat.tg.id : null;
+      return simpan(S.doc).then(function () {
+        gambar();
+        toast(t.no + ' dihapus' + (r.sambung.length ? ', jaringan disambung ulang' : '') + (S.induk ? '. Tiang berikutnya menyambung dari ' + cariTiang(S.induk).no : ''), { label: 'Urungkan', fn: function () { urungkan(c, t.no + ' dikembalikan.'); } });
+        return true;
+      });
+    });
+  }
+  function sambungkan(a, b) {
+    var ada = S.doc.gawang.some(function (g) { return !g.dihapus && ((g.dari === a.id && g.ke === b.id) || (g.dari === b.id && g.ke === a.id)); });
+    if (ada) { toast('Gawang ' + a.no + '-' + b.no + ' sudah ada.'); return; }
+    var derajat = function (x) { return S.doc.gawang.filter(function (g) { return !g.dihapus && (g.dari === x.id || g.ke === x.id); }).length; };
+    var dari = derajat(a) || !derajat(b) ? a : b, ke = dari === a ? b : a; // arah dari jaringan yang sudah ada
+    var jenis = (S.doc.gawang.filter(function (g) { return !g.dihapus && (g.dari === dari.id || g.ke === dari.id); })[0] || {}).jenis || S.jenis;
+    var g = gawangBaru(dari, ke, jenis); catatKoreksi(ke, 'disambung ke ' + dari.no);
+    S.induk = ke.id;
+    simpan(S.doc).then(function () { gambar(); toast('Gawang ' + dari.no + '-' + ke.no + ' ' + Rules.panjangPakai(g) + ' m dibuat.'); });
+  }
   function cariTiang(id) { return S.doc.tiang.filter(function (t) { return t.id === id; })[0]; }
   function gambar(pusatkan) {
     if (!S.peta || !S.doc) return;
@@ -305,25 +360,51 @@
       var cls = 'tiang-ikon' + (t.status_aset === 'EKSISTING' ? ' eks' : '') + (t.id === S.induk ? ' induk' : '') + (Number(t.trafo_kva) > 0 ? ' trafo' : '');
       var geser = S.geser === t.id;
       if (geser) cls += ' geser';
-      var m = L.marker([t.lat, t.lon], { icon: L.divIcon({ className: '', html: '<div class="' + cls + '"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }), keyboard: true, title: t.no, draggable: geser })
+      if (S.sambung === t.id) cls += ' geser';
+      var m = L.marker([t.lat, t.lon], { icon: L.divIcon({ className: '', html: '<div class="' + cls + '"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }), keyboard: true, title: t.no, draggable: bolehUbah(), autoPan: true })
         .addTo(S.lapis);
-      m.on('click', function (e) { L.DomEvent.stopPropagation(e); if (!geser) bukaTiang(t); });
-      if (geser) m.on('dragend', function () {
-        var ll = m.getLatLng(); t.lat = ll.lat; t.lon = ll.lng; t.sumber_koordinat = 'KOREKSI'; catatKoreksi(t, 'posisi digeser');
+      var baruDiseret = false, garisIkut = [];
+      m.on('click', function (e) {
+        L.DomEvent.stopPropagation(e);
+        if (baruDiseret) return;
+        if (S.sambung) { var a = cariTiang(S.sambung); S.sambung = null; if (a && a.id !== t.id) sambungkan(a, t); else gambar(); return; }
+        bukaTiang(t);
+      });
+      m.on('dragstart', function () { // gawang terkait ikut bergerak selama diseret
+        baruDiseret = true;
+        S.doc.gawang.forEach(function (g) {
+          if (g.dihapus || (g.dari !== t.id && g.ke !== t.id)) return;
+          var lain = cariTiang(g.dari === t.id ? g.ke : g.dari);
+          if (lain && !lain.dihapus) garisIkut.push(L.polyline([[lain.lat, lain.lon], [t.lat, t.lon]], { color: '#f7941d', weight: 3, dashArray: '4 4' }).addTo(S.lapis));
+        });
+      });
+      m.on('drag', function () { var ll = m.getLatLng(); garisIkut.forEach(function (p) { var a = p.getLatLngs()[0]; p.setLatLngs([a, ll]); }); });
+      m.on('dragend', function () {
+        var ll = m.getLatLng(), c = cuplik(), geserM = Rules.jarak(t, { lat: ll.lat, lon: ll.lng });
+        setTimeout(function () { baruDiseret = false; }, 300);
+        if (geserM < 0.3) { gambar(); return; }
+        t.lat = ll.lat; t.lon = ll.lng; t.sumber_koordinat = 'KOREKSI'; t.updated_at = Date.now(); catatKoreksi(t, 'posisi digeser');
         perbaruiPanjang(t); S.geser = null;
-        simpan(S.doc).then(function () { gambar(); toast(t.no + ' dipindah. Panjang gawang terkait dihitung ulang.'); });
+        simpan(S.doc).then(function () {
+          gambar();
+          toast(t.no + ' digeser ' + Math.round(geserM) + ' m. Gawang terkait dihitung ulang.', { label: 'Urungkan', fn: function () { urungkan(c, t.no + ' kembali ke posisi semula.'); } });
+        });
       });
       m.bindTooltip(t.no, { permanent: true, direction: 'top', offset: [0, -11], className: 'lbl-tiang' });
     });
     rumahAktif().forEach(function (r) {
       titik.push([r.lat, r.lon]);
       var geser = S.geser === r.id;
-      var m = L.marker([r.lat, r.lon], { icon: L.divIcon({ className: '', html: '<div class="rumah-ikon' + (r.status === 'SUDAH' ? ' sudah' : '') + (geser ? ' geser' : '') + '"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), title: r.no, draggable: geser }).addTo(S.lapis);
-      m.on('click', function (e) { L.DomEvent.stopPropagation(e); if (!geser) bukaRumah(r); });
+      var m = L.marker([r.lat, r.lon], { icon: L.divIcon({ className: '', html: '<div class="rumah-ikon' + (r.status === 'SUDAH' ? ' sudah' : '') + (geser ? ' geser' : '') + '"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), title: r.no, draggable: bolehUbah(), autoPan: true }).addTo(S.lapis);
+      var rDiseret = false;
+      m.on('click', function (e) { L.DomEvent.stopPropagation(e); if (!rDiseret) bukaRumah(r); });
+      m.on('dragstart', function () { rDiseret = true; });
       m.bindTooltip(r.no, { permanent: true, direction: 'top', offset: [0, -8], className: 'lbl-rumah' });
-      if (geser) m.on('dragend', function () {
-        var ll = m.getLatLng(); r.lat = ll.lat; r.lon = ll.lng; r.sumber_koordinat = 'KOREKSI'; S.geser = null; r.updated_at = Date.now();
-        simpan(S.doc).then(function () { gambar(); toast(r.no + ' dipindah.'); });
+      m.on('dragend', function () {
+        var ll = m.getLatLng(), lama = { lat: r.lat, lon: r.lon };
+        setTimeout(function () { rDiseret = false; }, 300);
+        r.lat = ll.lat; r.lon = ll.lng; r.sumber_koordinat = 'KOREKSI'; S.geser = null; r.updated_at = Date.now(); catatKoreksi(r, 'posisi digeser');
+        simpan(S.doc).then(function () { gambar(); toast(r.no + ' dipindah.', { label: 'Urungkan', fn: function () { r.lat = lama.lat; r.lon = lama.lon; r.updated_at = Date.now(); simpan(S.doc).then(function () { gambar(); }); } }); });
       });
     });
     var ind = S.induk && cariTiang(S.induk);
@@ -387,7 +468,7 @@
 
   function nomorBerikut() {
     var n = 0;
-    S.doc.tiang.forEach(function (t) { var m = String(t.no || '').match(/(\d+)/); if (m) n = Math.max(n, +m[1]); });
+    tiangAktif().forEach(function (t) { var m = String(t.no || '').match(/(\d+)/); if (m) n = Math.max(n, +m[1]); });
     return 'T' + String(n + 1).padStart(2, '0');
   }
   function tambahTiang(lat, lon, sumber, akurasi) {
@@ -400,6 +481,7 @@
     var pesan = t.no + ' ditambahkan';
     var ind = S.induk && cariTiang(S.induk);
     if (ind && !ind.dihapus) {
+      if (Rules.jarak(ind, t) < 3) { S.doc.tiang.pop(); toast('Terlalu dekat dengan ' + ind.no + ' (kurang dari 3 m). Untuk memindah tiang, seret simbolnya.'); return; }
       var g = gawangBaru(ind, t, S.jenis);
       pesan += ', gawang ' + ind.no + '-' + t.no + ' ' + Rules.panjangPakai(g) + ' m';
     }
@@ -426,6 +508,7 @@
     var info = [an.grup !== '-' ? 'Grup ' + an.grup : 'Belum terhubung', t._peran ? 'peran ' + t._peran.toLowerCase() : null,
       t._sudut !== null && t._sudut !== undefined ? 'sudut ' + t._sudut + '°' : null, t.akurasi ? 'GPS ±' + t.akurasi + ' m' : (t.sumber_koordinat === 'PLOT' ? 'diplot di peta' : null)].filter(Boolean).join(' · ');
     f.appendChild(el('div', { class: 'kecil', text: info }));
+    if (an.grup === '-' && tiangAktif().length > 1 && !dis) f.appendChild(el('div', { class: 'kons-info', text: t.no + ' belum tersambung ke jaringan. Pakai "Sambungkan ke tiang lain" lalu ketuk tiang tujuannya.' }));
     function ubah(k, v, hitungUlang) { t[k] = v; t.updated_at = Date.now(); catatKoreksi(t, k); simpan(S.doc).then(function () { gambar(); if (hitungUlang) bukaTiang(t); }); }
     var no = el('input', { value: t.no, disabled: dis, onchange: function () { ubah('no', this.value.trim() || t.no); } });
     f.appendChild(el('div', { class: 'baris2' }, [
@@ -532,7 +615,9 @@
     latIn.addEventListener('change', setKoord); lonIn.addEventListener('change', setKoord);
     f.appendChild(el('div', { class: 'baris2' }, [el('label', {}, ['Lintang (lat)', latIn]), el('label', {}, ['Bujur (lon)', lonIn])]));
     if (!dis) f.appendChild(el('div', { class: 'aksi' }, [el('button', { class: 'btn sek', type: 'button', text: 'Geser di peta', onclick: function () {
-      S.geser = t.id; tutupSheet(); pilihTab('tPeta'); gambar(); toast('Seret simbol ' + t.no + ' ke posisi yang benar, lalu lepaskan.');
+      S.geser = t.id; tutupSheet(); pilihTab('tPeta'); gambar();
+      var tg = cariTiang(t.id); if (S.peta && tg) S.peta.setView([tg.lat, tg.lon], Math.max(S.peta.getZoom(), 18));
+      toast('Tekan dan seret simbol ' + t.no + ' (bersorot oranye) ke posisi yang benar.');
     } })]));
 
     f.appendChild(el('h3', { text: 'Foto dan catatan' }));
@@ -555,6 +640,10 @@
 
     f.appendChild(el('div', { class: 'aksi' }, [
       el('button', { class: 'btn', type: 'button', text: 'Jadikan induk', onclick: function () { S.induk = t.id; gambar(); tutupSheet(); toast(t.no + ' menjadi induk gawang berikutnya.'); } }),
+      dis ? null : el('button', { class: 'btn sek', type: 'button', text: 'Sambungkan ke tiang lain', onclick: function () {
+        S.sambung = t.id; tutupSheet(); pilihTab('tPeta'); gambar();
+        toast('Ketuk tiang yang akan disambung dengan ' + t.no + '. Ketuk peta kosong untuk batal.');
+      } }),
       dis ? null : el('button', { class: 'btn sek', type: 'button', text: 'Hubungkan dari induk', onclick: function () {
         var ind = S.induk && cariTiang(S.induk);
         if (!ind || ind.id === t.id) { toast('Pilih induk lain dulu.'); return; }
@@ -568,12 +657,7 @@
         }).catch(function (e) { toast(e.message); });
       } }),
       dis ? null : el('button', { class: 'btn bahaya', type: 'button', text: 'Hapus tiang', onclick: function () {
-        tanya('Hapus ' + t.no + ' beserta gawangnya?', 'Hapus').then(function (v) {
-          if (!v) return;
-          t.dihapus = true; S.doc.gawang.forEach(function (g) { if (g.dari === t.id || g.ke === t.id) g.dihapus = true; });
-          if (S.induk === t.id) S.induk = null;
-          simpan(S.doc).then(function () { gambar(); tutupSheet(); });
-        });
+        hapusTiang(t).then(function (v) { if (v) tutupSheet(); });
       } }),
       el('button', { class: 'btn sek', type: 'button', text: 'Tutup', onclick: tutupSheet })
     ]));
