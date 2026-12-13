@@ -699,6 +699,7 @@
         dashArray: (g.jenis === 'JTM1' || g.jenis === 'UB1') ? '8 6' : null
       }).addTo(S.lapis);
       ln.on('click', function (e) { L.DomEvent.stopPropagation(e); bukaGawang(g); });
+      if (g.vangnet) L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { color: '#0070C0', weight: 2, opacity: .95, interactive: false }).addTo(S.lapis);
       L.tooltip({ permanent: true, direction: 'center', className: 'lbl-gawang' })
         .setLatLng([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2]).setContent(String(Rules.panjangPakai(g))).addTo(S.lapis);
     });
@@ -875,9 +876,10 @@
     if (t.kode_tiang && !MASTER.tiang.some(function (x) { return x.k === t.kode_tiang; }))
       f.appendChild(el('div', { class: 'kons-info', text: t.kode_tiang + ' tidak ada di daftar tiang standar (' + MASTER.tiang.map(function (x) { return x.k; }).join(', ') + '), sehingga belum berharga di RAB.' }));
     var fco = el('input', { type: 'checkbox', disabled: dis, onchange: function () { ubah('fco', this.checked, true); } }); fco.checked = !!t.fco;
+    var absw = el('input', { type: 'checkbox', disabled: dis, onchange: function () { ubah('absw', this.checked, true); } }); absw.checked = !!t.absw;
     f.appendChild(el('div', { class: 'baris2' }, [
       el('label', {}, ['Schoor', opsi(el('select', { disabled: dis, onchange: function () { ubah('schoor', this.value, true); } }), t.schoor || 'auto', [['auto', 'Otomatis'], ['ya', 'Ya'], ['tidak', 'Tidak']])]),
-      el('label', { class: 'cek', style: 'align-self:end;min-height:44px' }, [fco, 'Pasang FCO'])
+      el('div', { style: 'display:flex;gap:14px;align-items:end;flex-wrap:wrap' }, [el('label', { class: 'cek', style: 'min-height:44px' }, [fco, 'Pasang FCO']), el('label', { class: 'cek', style: 'min-height:44px' }, [absw, 'Pasang ABSW'])])
     ]));
 
     /* gardu trafo: tiang TM yang memikul JTM, trafo, dan awal JTR */
@@ -1181,6 +1183,8 @@
       el('label', {}, ['Panjang ukur meteran (m)', el('input', { type: 'number', min: 0, step: 0.5, inputmode: 'decimal', value: g.panjang_ukur || '', disabled: dis, placeholder: 'kosong = pakai GPS',
         onchange: function () { ubah('panjang_ukur', Number(this.value) > 0 ? Number(this.value) : null); } })])
     ]));
+    var vang = el('input', { type: 'checkbox', disabled: dis, onchange: function () { ubah('vangnet', this.checked); } }); vang.checked = !!g.vangnet;
+    f.appendChild(el('label', { class: 'cek', style: 'min-height:44px' }, [vang, 'Pasang vang net (garis biru di gambar ABD)']));
     f.appendChild(el('div', { class: 'aksi' }, [
       dis ? null : el('button', { class: 'btn bahaya', type: 'button', text: 'Hapus gawang', onclick: function () { g.dihapus = true; simpan(S.doc).then(function () { gambar(); tutupSheet(); }); } }),
       el('button', { class: 'btn sek', type: 'button', text: 'Tutup', onclick: tutupSheet })

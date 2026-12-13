@@ -154,6 +154,9 @@ var ExcelLembar = (function () {
         } else if (tag === 'circle') {
           var rr = num(c, 'r', 1);
           gb.bentuk('ellipse', num(c, 'cx', 0) - rr, num(c, 'cy', 0) - rr, 2 * rr, 2 * rr, warna(fill || '#000'), stroke, sw, putus);
+        } else if (tag === 'ellipse') {
+          var rx = num(c, 'rx', 1), ry = num(c, 'ry', 1);
+          gb.bentuk('ellipse', num(c, 'cx', 0) - rx, num(c, 'cy', 0) - ry, 2 * rx, 2 * ry, warna(fill || '#000'), stroke, sw, putus);
         } else if (tag === 'line') {
           gb.garis(num(c, 'x1', 0), num(c, 'y1', 0), num(c, 'x2', 0), num(c, 'y2', 0), stroke || '000000', sw, putus);
         } else if (tag === 'path') {

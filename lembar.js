@@ -28,33 +28,55 @@ var Lembar = (function () {
   function potong(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
   /* ---------- simbol jaringan ---------- */
+  var BIRU_VANG = '#0070C0';
   function garisRuas(a, b, jenis, eks) {
     var warna = eks ? '#111' : MERAH, out = '';
     var putus = jenis === 'JTM1' || jenis === 'UB1' || jenis === 'UB3';
     out += l(a.x, a.y, b.x, b.y, { stroke: warna, sw: 2.2, dash: putus ? '9 6' : null });
-    var arsir = /JTR1|UB1/.test(jenis) ? 2 : (/JTR3|UB3/.test(jenis) ? 4 : 0);
+    var arsir = /JTR1|UB1/.test(jenis) ? 3 : (/JTR3|UB3/.test(jenis) ? 4 : 0);
     if (arsir) {
       var dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
       var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       for (var i = 0; i < arsir; i++) {
-        var o = (i - (arsir - 1) / 2) * 5, cx = mx + ux * o, cy = my + uy * o;
-        // garis miring pendek, condong 60 derajat terhadap ruas
+        var o = (i - (arsir - 1) / 2) * 4.5, cx = mx + ux * o, cy = my + uy * o;
+        // garis miring pendek bentuk "/" seperti legenda Kaliori
         var px = -uy, py = ux;
-        out += l(cx - px * 6 - ux * 3, cy - py * 6 - uy * 3, cx + px * 6 + ux * 3, cy + py * 6 + uy * 3, { stroke: warna, sw: 1.4 });
+        out += l(cx - ux * 2.5 + px * 4.5, cy - uy * 2.5 + py * 4.5, cx + ux * 2.5 - px * 4.5, cy + uy * 2.5 - py * 4.5, { stroke: warna, sw: 1.3 });
       }
     }
     return out;
   }
+  /* simbol mengikuti legenda ABD Kaliori */
+  function segitiga(cx, cy, w, h, warna) {
+    return '<path d="M' + (cx - w / 2).toFixed(1) + ' ' + (cy + h / 2).toFixed(1) + 'L' + cx.toFixed(1) + ' ' + (cy - h / 2).toFixed(1) + 'L' + (cx + w / 2).toFixed(1) + ' ' + (cy + h / 2).toFixed(1) + 'Z" fill="' + warna + '" stroke="' + warna + '" stroke-width="0.6"/>';
+  }
+  function simbolTrafo(cx, cy, fasa3, warna, sk) {
+    sk = sk || 1;
+    if (!fasa3) return segitiga(cx, cy, 13 * sk, 9 * sk, warna);
+    return segitiga(cx - 6 * sk, cy + 1.5 * sk, 9 * sk, 6 * sk, warna) + segitiga(cx + 6 * sk, cy + 1.5 * sk, 9 * sk, 6 * sk, warna) + segitiga(cx, cy, 12 * sk, 9 * sk, warna);
+  }
+  function simbolFCO(x, y, warna) { // huruf s dengan garis miring
+    return t(x, y + 4, 's', { size: 12, italic: true, anchor: 'middle', fill: warna }) + l(x - 4, y + 5, x + 5, y - 6, { stroke: warna, sw: 1 });
+  }
+  function simbolABSW(x, y, ux, uy, warna) { // ---| |--- searah ruas
+    var px = -uy, py = ux, out = '';
+    out += l(x - ux * 11, y - uy * 11, x - ux * 3, y - uy * 3, { stroke: warna, sw: 1.6 }) + l(x + ux * 3, y + uy * 3, x + ux * 11, y + uy * 11, { stroke: warna, sw: 1.6 });
+    [-3, 3].forEach(function (o) { out += l(x + ux * o - px * 5, y + uy * o - py * 5, x + ux * o + px * 5, y + uy * o + py * 5, { stroke: warna, sw: 1.6 }); });
+    return out;
+  }
+  function trafo3Fasa(tg) {
+    return /^G31/.test(String(tg.trafo_kons || '')) || (tg.kons || []).some(function (k) { return /^G31[23]/.test(k.k); });
+  }
   function simbolTiang(p, tg) {
     var eks = tg.status_aset === 'EKSISTING', warna = eks ? '#111' : MERAH, out = '';
     if (Number(tg.trafo_kva) > 0) {
-      out += '<path d="M' + (p.x - 9) + ' ' + (p.y + 6) + 'L' + p.x + ' ' + (p.y - 9) + 'L' + (p.x + 9) + ' ' + (p.y + 6) + 'Z" fill="' + warna + '" stroke="#fff" stroke-width="1"/>';
+      out += simbolTrafo(p.x, p.y - 1, trafo3Fasa(tg), warna, 1.15);
     } else if (tg.material === 'BESI') {
-      out += '<circle cx="' + p.x + '" cy="' + p.y + '" r="5.5" fill="' + warna + '" stroke="#fff" stroke-width="1"/>';
+      out += eks ? '<circle cx="' + p.x + '" cy="' + p.y + '" r="5" fill="#111"/>' : '<ellipse cx="' + p.x + '" cy="' + p.y + '" rx="7" ry="5" fill="' + warna + '" stroke="#8b0000" stroke-width="0.6"/>';
     } else {
       out += '<circle cx="' + p.x + '" cy="' + p.y + '" r="5.5" fill="#fff" stroke="' + warna + '" stroke-width="2.2"/>';
     }
-    if (tg.fco) out += '<rect x="' + (p.x + 7) + '" y="' + (p.y - 4) + '" width="7" height="8" fill="none" stroke="' + warna + '" stroke-width="1.2"/>';
+    if (tg.fco) out += simbolFCO(p.x + 13, p.y + 2, warna);
     return out;
   }
   function panahSchoor(p, arahX, arahY, warna) {
@@ -203,6 +225,10 @@ var Lembar = (function () {
       ruas.push({ a: a, b: b, gw: gw, sambung: !!(hantu[gw.dari] || hantu[gw.ke]) });
       panjangPx.push(Math.hypot(b.x - a.x, b.y - a.y));
       g += garisRuas(a, b, gw.jenis, gw.status_aset === 'EKSISTING');
+      if (gw.vangnet) { // vang net: garis biru sejajar ruas
+        var vx = b.x - a.x, vy = b.y - a.y, vL = Math.hypot(vx, vy) || 1, ox = -vy / vL * 5, oy = vx / vL * 5;
+        g += l(a.x + ox, a.y + oy, b.x + ox, b.y + oy, { stroke: BIRU_VANG, sw: 2 });
+      }
     });
     var med = median(panjangPx);
     // ukuran teks ikut membesar bila ruang longgar, supaya tetap terbaca saat dicetak A4
@@ -232,7 +258,13 @@ var Lembar = (function () {
       g += '<rect x="' + (q.x - 6).toFixed(1) + '" y="' + (q.y - 6).toFixed(1) + '" width="12" height="12" fill="' + (rm.status === 'SUDAH' ? '#9aa7b2' : '#f7941d') + '" stroke="#ffd400" stroke-width="2"/>';
       label.push({ x: q.x - 8, y: q.y - 8, w: 16, h: 16 });
     });
-    ts.forEach(function (tg) { g += simbolTiang(P[tg.id], tg); });
+    ts.forEach(function (tg) {
+      g += simbolTiang(P[tg.id], tg);
+      if (tg.absw) { // ABSW dipasang di ruas pertama dari tiang ini
+        var adj = (idx.adj[tg.id] || []).filter(function (x) { return P[x.lain.id]; })[0], p = P[tg.id];
+        if (adj) { var q = P[adj.lain.id], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1; g += simbolABSW(p.x + dx / L * 22, p.y + dy / L * 22, dx / L, dy / L, tg.status_aset === 'EKSISTING' ? '#111' : MERAH); }
+      }
+    });
     hs.forEach(function (tg) { // tiang di lembar lain
       var p = P[tg.id];
       g += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="5.5" fill="#fff" stroke="#9aa7b2" stroke-width="2" stroke-dasharray="3 2"/>';
@@ -315,31 +347,41 @@ var Lembar = (function () {
 
   /* ---------- panel kanan ---------- */
   function legenda(y) {
-    var x = KANAN.x, w = KANAN.w, out = '', h = 15;
-    out += t(x + 4, y + 11, 'Keterangan Gambar :', { size: 10, bold: true });
-    y += 15;
-    var cNo = 22, cNama = 210, cB = 92; // lebar kolom
-    out += r(x, y, w, h, { fill: '#dce6f1', stroke: '#13202b', sw: 0.6 });
-    [['No', x + cNo / 2], ['Nama Material', x + cNo + cNama / 2], ['Baru', x + cNo + cNama + cB / 2], ['Eksisting', x + cNo + cNama + cB + (w - cNo - cNama - cB) / 2]].forEach(function (c) { out += t(c[1], y + 11, c[0], { size: 9.5, bold: true, anchor: 'middle' }); });
+    var x = KANAN.x, w = KANAN.w, out = '', h = 13.6;
+    out += r(x, y, w, 14, { fill: '#dce6f1', stroke: '#13202b', sw: 0.4 }) + t(x + 4, y + 10.5, 'Keterangan Gambar :', { size: 10, bold: true });
+    y += 14;
+    var cNo = 22, cNama = 196, cB = 99, cE = w - cNo - cNama - cB; // lebar kolom
+    out += r(x, y, w, h, { fill: '#fff', stroke: '#13202b', sw: 0.6 });
+    [['No', x + cNo / 2], ['Nama Material', x + cNo + cNama / 2], ['Baru', x + cNo + cNama + cB / 2], ['Eksisting', x + cNo + cNama + cB + cE / 2]].forEach(function (c) { out += t(c[1], y + 10.5, c[0], { size: 9.5, anchor: 'middle' }); });
     y += h;
-    var item = ['Tiang Beton', 'Tiang Besi', 'JTM 3 Fasa', 'JTM 1 Fasa', 'JTR 1 Fasa Only / UB', 'JTR 3 Fasa Only / UB', 'Trafo', 'Fuse Cut Out', 'Schoor', 'Rumah calon pelanggan'];
+    var item = ['Tiang Beton', 'Tiang Besi', 'JTM 3 Fasa', 'JTM 1 Fasa', 'JTR 1 Fasa Only / UB', 'JTR 3 Fasa Only / UB', 'Trafo 1 Fasa', 'Trafo 3 Fasa',
+      'Fuse Cut Out', 'ABSW', 'Vang Net', 'Schoor', 'Rumah calon pelanggan'];
     item.forEach(function (nm, i) {
       out += r(x, y, w, h, { stroke: '#13202b', sw: 0.4 });
-      out += t(x + cNo / 2, y + 11, i + 1, { size: 9, anchor: 'middle' }) + t(x + cNo + 4, y + 11, nm, { size: 9 });
-      [[x + cNo + cNama + cB / 2, MERAH, false], [x + cNo + cNama + cB + (w - cNo - cNama - cB) / 2, '#111', true]].forEach(function (k) {
-        var cx = k[0], cy = y + h / 2, wa = k[1];
-        if (i === 0) out += '<circle cx="' + cx + '" cy="' + cy + '" r="4.5" fill="#fff" stroke="' + wa + '" stroke-width="1.8"/>';
-        if (i === 1) out += '<circle cx="' + cx + '" cy="' + cy + '" r="4.5" fill="' + wa + '"/>';
-        if (i >= 2 && i <= 5) out += garisRuas({ x: cx - 30, y: cy }, { x: cx + 30, y: cy }, ['JTM3', 'JTM1', 'JTR1', 'JTR3'][i - 2], k[2]);
-        if (i === 6) out += '<path d="M' + (cx - 7) + ' ' + (cy + 5) + 'L' + cx + ' ' + (cy - 6) + 'L' + (cx + 7) + ' ' + (cy + 5) + 'Z" fill="' + wa + '"/>';
-        if (i === 7) out += '<rect x="' + (cx - 4) + '" y="' + (cy - 5) + '" width="8" height="10" fill="none" stroke="' + wa + '" stroke-width="1.2"/>';
-        if (i === 8) out += panahSchoor({ x: cx - 14, y: cy }, 1, 0, wa);
-        if (i === 9) out += '<rect x="' + (cx - 5) + '" y="' + (cy - 5) + '" width="10" height="10" fill="' + (k[2] ? '#9aa7b2' : '#f7941d') + '" stroke="#ffd400" stroke-width="1.6"/>';
+      out += t(x + cNo / 2, y + 10, i + 1, { size: 9, anchor: 'middle' }) + t(x + cNo + cNama / 2, y + 10, nm, { size: 9, anchor: 'middle' });
+      [[x + cNo + cNama + cB / 2, MERAH, false], [x + cNo + cNama + cB + cE / 2, '#111', true]].forEach(function (k) {
+        var cx = k[0], cy = y + h / 2, wa = k[1], eks = k[2];
+        if (i === 0) out += '<circle cx="' + cx + '" cy="' + cy + '" r="4.2" fill="#fff" stroke="' + wa + '" stroke-width="1.6"/>';
+        if (i === 1) out += eks ? '<circle cx="' + cx + '" cy="' + cy + '" r="4" fill="#111"/>' : '<ellipse cx="' + cx + '" cy="' + cy + '" rx="6.5" ry="4.3" fill="' + wa + '" stroke="#8b0000" stroke-width="0.6"/>';
+        if (i >= 2 && i <= 5) out += garisRuas({ x: cx - 33, y: cy }, { x: cx + 33, y: cy }, ['JTM3', 'JTM1', 'JTR1', 'JTR3'][i - 2], eks);
+        if (i === 6) out += simbolTrafo(cx, cy, false, wa, 0.85);
+        if (i === 7) out += simbolTrafo(cx, cy, true, wa, 0.85);
+        if (i === 8) out += simbolFCO(cx, cy, wa);
+        if (i === 9) out += simbolABSW(cx, cy, 1, 0, wa) + l(cx - 22, cy, cx - 11, cy, { stroke: wa, sw: 1.6 }) + l(cx + 11, cy, cx + 22, cy, { stroke: wa, sw: 1.6 });
+        if (i === 10) out += l(cx - 33, cy, cx + 33, cy, { stroke: BIRU_VANG, sw: 2 });
+        if (i === 11) out += panahSchoorMiring(cx - 14, cy + 3.5, cx + 14, cy - 3.5, wa);
+        if (i === 12) out += '<rect x="' + (cx - 5) + '" y="' + (cy - 5) + '" width="10" height="10" fill="' + (eks ? '#9aa7b2' : '#f7941d') + '" stroke="#ffd400" stroke-width="1.6"/>';
       });
       y += h;
     });
-    out += l(x + cNo, y - h * (item.length + 1), x + cNo, y, { sw: 0.4 }) + l(x + cNo + cNama, y - h * (item.length + 1), x + cNo + cNama, y, { sw: 0.4 }) + l(x + cNo + cNama + cB, y - h * (item.length + 1), x + cNo + cNama + cB, y, { sw: 0.4 });
+    var n = item.length + 1;
+    out += l(x + cNo, y - h * n, x + cNo, y, { sw: 0.4 }) + l(x + cNo + cNama, y - h * n, x + cNo + cNama, y, { sw: 0.4 }) + l(x + cNo + cNama + cB, y - h * n, x + cNo + cNama + cB, y, { sw: 0.4 });
     return { svg: out, y: y };
+  }
+  function panahSchoorMiring(x1, y1, x2, y2, warna) {
+    var dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, px = -uy, py = ux;
+    return l(x1, y1, x2 - ux * 5, y2 - uy * 5, { stroke: warna, sw: 1.4 }) +
+      '<path d="M' + x2.toFixed(1) + ' ' + y2.toFixed(1) + 'L' + (x2 - ux * 7 + px * 3.2).toFixed(1) + ' ' + (y2 - uy * 7 + py * 3.2).toFixed(1) + 'L' + (x2 - ux * 7 - px * 3.2).toFixed(1) + ' ' + (y2 - uy * 7 - py * 3.2).toFixed(1) + 'Z" fill="' + warna + '"/>';
   }
   function bongkarPasang(y, rk, baris) {
     var x = KANAN.x, w = KANAN.w, h = 12.5, out = '', half = w / 2;

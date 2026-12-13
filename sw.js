@@ -2,14 +2,15 @@
  * sw.js — service worker: cangkang aplikasi tersedia tanpa sinyal, ubin peta yang pernah dilihat disimpan.
  * Ubah VERSI setiap kali berkas aplikasi diperbarui agar perangkat mengambil versi baru.
  */
-var VERSI = 'lisdes-proto1-v17';
+var VERSI = 'lisdes-proto1-v18';
 var CANGKANG = ['./', 'index.html', 'app.css', 'app.js', 'rules.js', 'lembar.js', 'latar.js', 'logo-pln.js', 'xlsx-lembar.js', 'db.js', 'sync.js', 'config.js', 'master.js', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/qrcode/qrcode.js', 'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js'];
 var UBIN = 'lisdes-ubin', MAKS_UBIN = 3000;
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(VERSI).then(function (c) { return c.addAll(CANGKANG); }).then(function () { return self.skipWaiting(); }));
+  // cache: 'reload' supaya tidak mengambil salinan lama dari cache HTTP browser (GitHub Pages menyimpan 10 menit)
+  e.waitUntil(caches.open(VERSI).then(function (c) { return c.addAll(CANGKANG.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
@@ -36,11 +37,14 @@ self.addEventListener('fetch', function (e) {
     }));
     return;
   }
-  e.respondWith(caches.match(req).then(function (hit) {
-    var jaringan = fetch(req).then(function (r) {
-      if (r.ok && new URL(req.url).origin === location.origin) caches.open(VERSI).then(function (c) { c.put(req, r.clone()); });
+  // berkas aplikasi: jaringan dulu (selalu versi terbaru), cache hanya saat tidak ada sinyal
+  var asal = new URL(req.url).origin === location.origin;
+  if (asal) {
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(function (r) {
+      if (r.ok) { var salin = r.clone(); caches.open(VERSI).then(function (c) { c.put(req, salin); }); }
       return r;
-    }).catch(function () { return hit; });
-    return hit || jaringan;
-  }));
+    }).catch(function () { return caches.match(req, { ignoreSearch: true }).then(function (hit) { return hit || caches.match('index.html'); }); }));
+    return;
+  }
+  e.respondWith(caches.match(req).then(function (hit) { return hit || fetch(req); }));
 });
