@@ -17,9 +17,10 @@
   <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2c-4 0-7 3-7 7 0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z" fill="#fff"/><path d="M13 5l-3 5h2l-1 4 3-5h-2z" fill="#0f4752"/></svg></span><b>Survei Lisdes</b></div>
   <nav class="side-nav" aria-label="Navigasi utama">
     <button data-nav="home"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Lokasi</button>
+    <button data-nav="rekap"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM5 8v3h4V8zm6 0v3h8V8zM5 13v5h4v-5zm6 0v5h8v-5z"/></svg>Rekap Lokasi</button>
     <button data-nav="tPeta"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z"/></svg>Peta</button>
     <button data-nav="tTiang"><svg viewBox="0 0 24 24"><path d="M11 2h2v20h-2zM5 5h14v2H5zM7 9h10v2H7z"/></svg>Tiang</button>
-    <button data-nav="tRekap"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/></svg>Rekap</button>
+    <button data-nav="tRekap"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/></svg>Gambar ABD</button>
     <button data-nav="tInfo"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>Info</button>
   </nav>
   <div class="side-user" id="sideUser"></div>
@@ -53,16 +54,38 @@
 
 <main id="vHome" class="view" hidden>
   <section class="sapa" id="sapa"></section>
-  <section class="ringkas" id="ringkas"></section>
-  <div class="judul-bagian">
-    <h2>Semua lokasi</h2>
-    <div class="aksi-atas">
-      <button id="bContoh" class="btn sek">Muat contoh</button>
-      <button id="bBaru" class="btn">+ Lokasi baru</button>
+  <section class="ringkas" id="ringkas" aria-label="Ringkasan"></section>
+  <section class="panel-tabel">
+    <div class="tabel-kepala">
+      <div><h2>Data lokasi</h2><span class="kecil" id="infoTabel"></span></div>
+      <div class="aksi-atas">
+        <button id="bKeRekap" class="btn sek">Rekap Lokasi</button>
+        <button id="bContoh" class="btn sek">Muat contoh</button>
+        <button id="bBaru" class="btn">+ Lokasi baru</button>
+      </div>
     </div>
-  </div>
-  <div id="daftar" class="daftar grid"></div>
+    <div class="saring" id="saringLok"></div>
+    <div id="daftar" class="tabel-wadah"></div>
+    <div class="halaman" id="halLok"></div>
+  </section>
   <p class="kecil tengah" id="infoAkun"></p>
+</main>
+
+<main id="vRekap" class="view" hidden>
+  <section class="panel-tabel lebar">
+    <div class="tabel-kepala">
+      <div class="seg" id="segRekap" role="tablist">
+        <button data-r="lokasi" class="on">Data Lokasi</button><button data-r="material">Rekap Material UP3</button>
+      </div>
+      <div class="aksi-atas">
+        <button id="bRekapMuat" class="btn sek">Muat ulang</button>
+        <button id="bRekapXlsx" class="btn">Unduh Excel</button>
+      </div>
+    </div>
+    <div class="saring" id="saringRekap"></div>
+    <p class="kecil" id="infoRekap"></p>
+    <div id="isiRekap" class="tabel-wadah gulir"></div>
+  </section>
 </main>
 
 <main id="vLok" class="view" hidden>
@@ -88,7 +111,7 @@
   <section id="tRekap" class="tab scrollable" hidden><div id="rekapIsi" class="kertas"></div></section>
   <section id="tInfo" class="tab scrollable" hidden><form id="fInfo" class="form kertas"></form></section>
   <nav class="tabs" role="tablist">
-    <button data-t="tPeta" class="on">Peta</button><button data-t="tTiang">Tiang</button><button data-t="tRekap">Rekap</button><button data-t="tInfo">Info</button>
+    <button data-t="tPeta" class="on">Peta</button><button data-t="tTiang">Tiang</button><button data-t="tRekap">Gambar ABD</button><button data-t="tInfo">Info</button>
   </nav>
 </main>
 

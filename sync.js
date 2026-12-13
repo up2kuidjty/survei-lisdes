@@ -96,8 +96,11 @@ var Sync = (function () {
             if (!doc) return;
             var kirimDoc = { lokasi: doc.lokasi, tiang: doc.tiang, gawang: doc.gawang, rumah: doc.rumah || [] };
             return api('simpanLokasi', kirimDoc).then(function (hasil) {
-              doc.lokasi.server_rev = hasil.rev; doc.lokasi.disinkron_at = Date.now();
-              return DB.put('docs', id, doc).then(function () {
+              // jangan tulis ulang salinan lama: gabungkan hasil server ke data perangkat yang terbaru
+              var lanjut = hasil.doc && pub.padaDocServer ? pub.padaDocServer(id, hasil.doc, true) : DB.get('docs', id).then(function (d) {
+                if (!d) return; d.lokasi.server_rev = hasil.rev; d.lokasi.disinkron_at = Date.now(); return DB.put('docs', id, d);
+              });
+              return lanjut.then(function () {
                 return DB.get('meta', 'antrean').then(function (q2) {
                   return DB.put('meta', 'antrean', (q2 || []).filter(function (x) { return x !== id; }));
                 });
@@ -143,9 +146,11 @@ var Sync = (function () {
   window.addEventListener('online', function () { kabar(status()); jadwalkan(); });
   window.addEventListener('offline', function () { kabar(status()); });
 
-  return {
+  var pub = {
     api: api, muatSesi: muatSesi, keluar: keluar, loginDemo: loginDemo, pasangTombolGoogle: pasangTombolGoogle,
     sesi: function () { return sesi; }, modeDemo: modeDemo, antre: antre, antreFoto: antreFoto, kirim: kirim,
-    status: status, hitungAntrean: hitungAntrean, onStatus: onStatus, ambilDaftar: ambilDaftar, ambilLokasi: ambilLokasi
+    status: status, hitungAntrean: hitungAntrean, onStatus: onStatus, ambilDaftar: ambilDaftar, ambilLokasi: ambilLokasi,
+    padaDocServer: null
   };
+  return pub;
 })();

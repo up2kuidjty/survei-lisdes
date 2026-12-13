@@ -406,10 +406,164 @@ var Rules = (function () {
     return { type: 'FeatureCollection', features: f };
   }
 
+  /* ---------- rekap lokasi (format Data Lokasi / Rekap Material UP3 UP2K Jateng) ---------- */
+  var KOLOM_REKAP = [
+    // [kunci, judul, kelompok, format]  format: t=teks, n=bilangan bulat, d3=3 desimal, rp=rupiah, k=koordinat
+    ['tahap', 'Tahap', 'Identitas', 't'], ['tahun', 'Tahun roadmap', 'Identitas', 't'], ['up3', 'UP3', 'Identitas', 't'], ['ulp', 'ULP', 'Identitas', 't'],
+    ['status_realisasi', 'Status', 'Identitas', 't'], ['anggaran', 'Rencana sumber anggaran', 'Identitas', 't'], ['kode_desa', 'Kode desa', 'Identitas', 't'],
+    ['provinsi', 'Provinsi', 'Identitas', 't'], ['kabupaten', 'Kabupaten', 'Identitas', 't'], ['kecamatan', 'Kecamatan', 'Identitas', 't'], ['desa', 'Desa', 'Identitas', 't'],
+    ['dusun', 'Dusun', 'Identitas', 't'], ['lon', 'X (bujur)', 'Koordinat lokasi', 'k'], ['lat', 'Y (lintang)', 'Koordinat lokasi', 'k'],
+    ['jtm_kms', 'JTM (kms)', 'Volume', 'd3'], ['jtr_kms', 'JTR (kms)', 'Volume', 'd3'], ['gardu_kva', 'Gardu (kVA)', 'Volume', 'n'], ['capel', 'Jumlah calon pelanggan', 'Volume', 'n'],
+    ['t14_350', 'Tiang Beton C14-350 daN + E (Btg)', 'Material', 'n'], ['t12_350', 'Tiang Beton C12-350 daN + E (Btg)', 'Material', 'n'],
+    ['t12_200', 'Tiang Beton C12-200 daN + E (Btg)', 'Material', 'n'], ['t9_200', 'Tiang Beton C9-200 daN + E (Btg)', 'Material', 'n'],
+    ['t_lain', 'Tiang ukuran lain (Btg)', 'Material', 'n'],
+    ['trafo1', 'Trafo 1 Fase CSP 50 kVA (Bh)', 'Material', 'n'], ['trafo3', 'Trafo 3 Fase 50 kVA YNyn0 OD (Bh)', 'Material', 'n'],
+    ['lvsb', 'LVSB;DIST;3P;400V;250A;2LINE;OD (unit)', 'Material', 'n'], ['fco', 'FCO Polimer (Bh)', 'Material', 'n'], ['la', 'LA Polimer 21 kV, 10 kA (Bh)', 'Material', 'n'],
+    ['tumpu', 'Isolator tumpu 24 kV (Bh)', 'Material', 'n'], ['tarik', 'Isolator tarik 20 kV + dead end clamp 70-150 mm2 (Set)', 'Material', 'n'],
+    ['aaac_m', 'AAAC 70 mm2 (Meter)', 'Material', 'n'], ['nfa3_m', 'NFA2X-T 3x70 + N 70 mm2 (Meter)', 'Material', 'n'], ['nfa2_m', 'NFA2X-T 2x70 + N 70 mm2 (Meter)', 'Material', 'n'],
+    ['nyy_m', 'Cable NYY 1x70 mm2 0.6/1 kV (Meter)', 'Material', 'n'],
+    ['penyulang', 'Nama penyulang', 'Sumber', 't'], ['jarak_eks_kms', 'Jarak dari jaringan eksisting (kms)', 'Sumber', 'd3'], ['gi', 'Dari GI/KIT', 'Sumber', 't'],
+    ['b_mdu', 'Biaya MDU', 'Kebutuhan biaya (Rp)', 'rp'], ['b_jtm', 'Biaya Jasa + Hdw JTM', 'Kebutuhan biaya (Rp)', 'rp'], ['b_jtr', 'Biaya Jasa + Hdw JTR', 'Kebutuhan biaya (Rp)', 'rp'],
+    ['b_gardu', 'Biaya Jasa + Hdw Gardu', 'Kebutuhan biaya (Rp)', 'rp'], ['b_slo', 'Biaya SLO', 'Kebutuhan biaya (Rp)', 'rp'],
+    ['biaya_jtm', 'Biaya JTM', 'Kebutuhan biaya (Rp)', 'rp'], ['biaya_jtr', 'Biaya JTR', 'Kebutuhan biaya (Rp)', 'rp'], ['biaya_gardu', 'Biaya Gardu', 'Kebutuhan biaya (Rp)', 'rp'],
+    ['b_total', 'Total', 'Kebutuhan biaya (Rp)', 'rp'],
+    ['status_survei', 'Status survei', 'Progres aplikasi', 't'], ['n_tiang', 'Jumlah tiang', 'Progres aplikasi', 'n'], ['n_rumah', 'Rumah tercatat', 'Progres aplikasi', 'n'],
+    ['progres', 'Kelengkapan data (%)', 'Progres aplikasi', 'n'], ['n_catatan', 'Catatan wajib terbuka', 'Progres aplikasi', 'n'],
+    ['vendor', 'Vendor TIBET', 'Pelaksanaan', 't'], ['penyedia', 'Penyedia jasa', 'Pelaksanaan', 't'], ['no_kr', 'No. KR/PK', 'Pelaksanaan', 't'], ['keterangan', 'Keterangan', 'Pelaksanaan', 't']
+  ];
+  var UP3_JATENG = ['KUDUS', 'SURAKARTA', 'YOGYAKARTA', 'MAGELANG', 'PURWOKERTO', 'TEGAL', 'SEMARANG', 'SALATIGA', 'KLATEN', 'PEKALONGAN', 'CILACAP', 'GROBOGAN', 'SUKOHARJO'];
+  function ringkasLokasi(data, master) {
+    var l = data.lokasi || {}, idx = indeks(data), kt = keterangan(data, master), K = master.konstanta || {};
+    var info = {}; (master.kode || []).forEach(function (k) { info[k.k] = k; });
+    var hargaT = {}; (master.tiang || []).forEach(function (k) { hargaT[k.k] = k.h; });
+    var r = { lokasi_id: l.id, nama: l.nama || l.dusun || '', updated_at: l.updated_at || '', diubah_oleh: l.diubah_oleh || '' };
+    ['tahap', 'tahun', 'up3', 'ulp', 'status_realisasi', 'anggaran', 'kode_desa', 'provinsi', 'kabupaten', 'kecamatan', 'desa', 'dusun', 'penyulang', 'jarak_eks_kms', 'gi', 'vendor', 'penyedia', 'no_kr', 'keterangan']
+      .forEach(function (k) { r[k] = l[k] === undefined || l[k] === null ? '' : l[k]; });
+    r.up3 = String(r.up3 || '').trim().toUpperCase();
+    r.provinsi = r.provinsi || 'Jawa Tengah';
+    var aktif = (data.tiang || []).filter(function (t) { return !t.dihapus; });
+    var awal = aktif.slice().sort(function (a, b) { return String(a.no).localeCompare(String(b.no), 'id', { numeric: true }); })[0];
+    r.lat = awal ? Math.round(awal.lat * 1e6) / 1e6 : ''; r.lon = awal ? Math.round(awal.lon * 1e6) / 1e6 : '';
+    r.jtm_kms = Math.round(kt.jarakJTM) / 1000; r.jtr_kms = Math.round(kt.jarakJTR) / 1000;
+    r.gardu_kva = aktif.filter(function (t) { return t.status_aset !== 'EKSISTING'; }).reduce(function (s, t) { return s + (Number(t.trafo_kva) || 0); }, 0);
+    var rumah = (data.rumah || []).filter(function (x) { return !x.dihapus; });
+    r.capel = Number(l.capel_manual) > 0 ? Number(l.capel_manual) : rumah.filter(function (x) { return x.status === 'CALON'; }).length;
+    ['t14_350', 't12_350', 't12_200', 't9_200', 't_lain', 'trafo1', 'trafo3', 'lvsb', 'fco', 'la', 'tumpu', 'tarik', 'nyy_m'].forEach(function (k) { r[k] = 0; });
+    var PETA_T = { '14-350': 't14_350', '12-350': 't12_350', '12-200': 't12_200', '9-200': 't9_200' };
+    var PETA_M = { tr1: 'trafo1', tr3: 'trafo3', lvsb: 'lvsb', fco: 'fco', la: 'la', tumpu: 'tumpu', tarik: 'tarik', nyy70: 'nyy_m' };
+    var seg = { JTM: [0, 0], JTR: [0, 0], GARDU: [0, 0] }; // [MDU, jasa + hardware]
+    Object.keys(idx.tiang).forEach(function (id) {
+      var t = idx.tiang[id], g = analisisTiang(t, idx).grup;
+      (t.kons || []).forEach(function (it) {
+        var kode = String(it.k).trim(), q = Number(it.q) || 0, mt = kode.match(/^[CS](\d+-\d+)/);
+        var sg = /^(G\d|M8)/.test(kode) ? 'GARDU' : ((/^(CJ|SJ|MJ)/.test(kode) || g === 'JTR') ? 'JTR' : 'JTM');
+        if (mt) {
+          r[PETA_T[mt[1]] || 't_lain'] += q;
+          var hT = hargaT['C' + mt[1]] || [0, 0, 0];
+          seg[sg][0] += (hT[0] + hT[1]) * q; seg[sg][1] += hT[2] * q; // tiang beton dihitung sebagai MDU
+          return;
+        }
+        var e = info[kode] || info[kode.replace(/ \((JTM|JTR)\)$/, '')];
+        if (!e) return;
+        if (e.m) Object.keys(e.m).forEach(function (k) { if (PETA_M[k]) r[PETA_M[k]] += e.m[k] * q; });
+        if (e.h) { seg[sg][0] += e.h[0] * q; seg[sg][1] += (e.h[1] + e.h[2]) * q; }
+      });
+    });
+    r.aaac_m = kt.totalA3C; r.nfa2_m = kt.totalNFA2; r.nfa3_m = kt.nfa3 || 0;
+    var P = master.penghantar || {}, up = P.upah_kms || {};
+    seg.JTM[0] += kt.totalA3C * ((P['AAAC 70 mm2'] || {}).mat || 0);
+    seg.JTR[0] += (kt.totalNFA2 + (kt.nfa3 || 0)) * ((P['NFA2X-T 2x70+N.70mm2'] || {}).mat || 0);
+    seg.JTM[1] += (kt.rute.JTM1 * (up.JTM1 || 0) + kt.rute.UB1 * (up.UB1_A3C || 0) + kt.rute.JTM3 * (up.JTM3 || 0)) / 1000;
+    seg.JTR[1] += ((kt.rute.JTR1 + kt.rute.UB1) * (up.JTR1 || 0) + (kt.rute.JTR3 + kt.rute.UB3) * (up.JTR3 || 0)) / 1000;
+    var slo = (K.slo_persen === undefined ? 2.5 : K.slo_persen) / 100;
+    r.b_mdu = Math.round(seg.JTM[0] + seg.JTR[0] + seg.GARDU[0]);
+    r.b_jtm = Math.round(seg.JTM[1]); r.b_jtr = Math.round(seg.JTR[1]); r.b_gardu = Math.round(seg.GARDU[1]);
+    r.b_slo = Math.round((r.b_mdu + r.b_jtm + r.b_jtr + r.b_gardu) * slo);
+    r.biaya_jtm = Math.round((seg.JTM[0] + seg.JTM[1]) * (1 + slo));
+    r.biaya_jtr = Math.round((seg.JTR[0] + seg.JTR[1]) * (1 + slo));
+    r.biaya_gardu = Math.round((seg.GARDU[0] + seg.GARDU[1]) * (1 + slo));
+    r.b_total = r.b_mdu + r.b_jtm + r.b_jtr + r.b_gardu + r.b_slo;
+    var val = validasi(data, master), salah = {};
+    val.forEach(function (v) { if (v.lv === 'err') salah[v.id] = 1; });
+    r.status_survei = l.status || 'DRAF';
+    r.n_tiang = aktif.length; r.n_rumah = rumah.length;
+    r.n_catatan = val.filter(function (v) { return v.lv === 'err'; }).length;
+    r.progres = aktif.length ? Math.round(aktif.filter(function (t) { return !salah[t.id]; }).length / aktif.length * 100) : 0;
+    return r;
+  }
+  /* rekap per UP3 seperti sheet Rekap Material UP3 */
+  function rekapUP3(baris, saring) {
+    var KEY = ['jtm_kms', 'jtr_kms', 'gardu_kva', 'capel', 'b_mdu', 'b_jtm', 'b_jtr', 'b_gardu', 'b_slo', 'b_total', 't14_350', 't12_350', 't12_200', 't9_200', 't_lain',
+      'aaac_m', 'fco', 'la', 'tumpu', 'tarik', 'trafo1', 'trafo3', 'lvsb', 'nfa3_m', 'nfa2_m', 'nyy_m'];
+    var daftar = UP3_JATENG.slice(), per = {};
+    baris.forEach(function (b) { var u = String(b.up3 || '').toUpperCase() || '(TANPA UP3)'; if (daftar.indexOf(u) < 0) daftar.push(u); });
+    daftar.forEach(function (u) { per[u] = { up3: u, lokasi: 0 }; KEY.forEach(function (k) { per[u][k] = 0; }); });
+    var total = { up3: 'TOTAL UID JATENG & DIY', lokasi: 0 }; KEY.forEach(function (k) { total[k] = 0; });
+    baris.forEach(function (b) {
+      if (saring && !saring(b)) return;
+      var u = String(b.up3 || '').toUpperCase() || '(TANPA UP3)', o = per[u];
+      o.lokasi++; total.lokasi++;
+      KEY.forEach(function (k) { var v = Number(b[k]) || 0; o[k] += v; total[k] += v; });
+    });
+    var hasil = daftar.map(function (u) { return per[u]; }).filter(function (o) { return UP3_JATENG.indexOf(o.up3) >= 0 || o.lokasi; });
+    [hasil, [total]].forEach(function (arr) { arr.forEach(function (o) { o.jtm_kms = Math.round(o.jtm_kms * 1000) / 1000; o.jtr_kms = Math.round(o.jtr_kms * 1000) / 1000; }); });
+    return { baris: hasil, total: total };
+  }
+
+  /* ---------- penggabungan data antarperangkat ----------
+   * Tiap tiang, gawang, dan rumah digabung per id: versi dengan updated_at terbaru menang.
+   * Data yang dihapus tetap disimpan dengan tanda dihapus, jadi penghapusan ikut tersebar.
+   * Dipakai di perangkat (saat membuka lokasi dan setelah kirim) dan di server (saat menyimpan). */
+  function waktu(v) {
+    if (v instanceof Date) return v.getTime();
+    var n = Number(v);
+    if (isFinite(n) && n > 0) return n;
+    var d = Date.parse(v); return isNaN(d) ? 0 : d;
+  }
+  var ABAI_TT = { updated_at: 1, created_at: 1, kons: 1, foto_link: 1, tiang_terdekat: 1, jarak_tiang_m: 1, lokasi_id: 1, server_rev: 1, disinkron_at: 1, diubah_oleh: 1, diubah_at: 1 };
+  function tandaTangan(o) {
+    return JSON.stringify(Object.keys(o || {}).filter(function (k) { return !ABAI_TT[k] && k.charAt(0) !== '_'; }).sort().map(function (k) { return [k, o[k]]; }));
+  }
+  function gabungFoto(a, b) { var o = (a || []).slice(); (b || []).forEach(function (x) { if (o.indexOf(x) < 0) o.push(x); }); return o; }
+  function gabungData(tujuan, sumber) {
+    var hasil = { masuk: 0, lebih: 0 };
+    if (!sumber) return hasil;
+    ['tiang', 'gawang', 'rumah'].forEach(function (k) {
+      tujuan[k] = tujuan[k] || [];
+      var peta = {}, diSumber = {};
+      tujuan[k].forEach(function (o) { peta[o.id] = o; });
+      (sumber[k] || []).forEach(function (s) {
+        if (!s || !s.id) return;
+        diSumber[s.id] = 1;
+        var t = peta[s.id];
+        if (!t) { tujuan[k].push(s); peta[s.id] = s; hasil.masuk++; return; }
+        var ws = waktu(s.updated_at), wt = waktu(t.updated_at);
+        if (ws > wt) {
+          var foto = t.foto;
+          Object.keys(s).forEach(function (x) { t[x] = s[x]; }); // tetap objek yang sama agar formulir yang terbuka tidak basi
+          if (Array.isArray(foto) || Array.isArray(s.foto)) t.foto = gabungFoto(s.foto, foto);
+          hasil.masuk++;
+        } else {
+          if (wt > ws && tandaTangan(t) !== tandaTangan(s)) hasil.lebih++;
+          if (Array.isArray(s.foto) && Array.isArray(t.foto)) t.foto = gabungFoto(t.foto, s.foto);
+        }
+      });
+      tujuan[k].forEach(function (o) { if (!diSumber[o.id]) hasil.lebih++; });
+    });
+    if (sumber.lokasi && tujuan.lokasi) {
+      var ls = waktu(sumber.lokasi.updated_at), lt = waktu(tujuan.lokasi.updated_at);
+      if (ls > lt) { Object.keys(sumber.lokasi).forEach(function (x) { tujuan.lokasi[x] = sumber.lokasi[x]; }); hasil.masuk++; }
+      else if (lt > ls && tandaTangan(tujuan.lokasi) !== tandaTangan(sumber.lokasi)) hasil.lebih++;
+    }
+    return hasil;
+  }
+
   return {
     JENIS: JENIS, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
     indeks: indeks, analisisTiang: analisisTiang, saran: saran, gabung: gabung, perbaruiSemua: perbaruiSemua,
-    rekap: rekap, keterangan: keterangan, validasi: validasi, rab: rab, geojson: geojson
+    rekap: rekap, keterangan: keterangan, validasi: validasi, rab: rab, geojson: geojson,
+    gabungData: gabungData, tandaTangan: tandaTangan, waktu: waktu,
+    ringkasLokasi: ringkasLokasi, rekapUP3: rekapUP3, KOLOM_REKAP: KOLOM_REKAP, UP3_JATENG: UP3_JATENG
   };
 })();
 if (typeof module !== 'undefined') module.exports = Rules;

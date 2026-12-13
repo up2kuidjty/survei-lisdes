@@ -239,3 +239,107 @@ table{border-collapse:collapse;width:100%}
 .toast-aksi{margin-left:12px;background:transparent;border:1.5px solid #7fe0cf;color:#7fe0cf;border-radius:10px;padding:5px 12px;font-weight:700;font-size:14px;cursor:pointer;min-height:34px}
 .leaflet-marker-draggable{cursor:grab}
 .leaflet-marker-draggable:active{cursor:grabbing}
+
+/* ---------- dasbor pemantauan dan tabel lokasi ---------- */
+.ringkas{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pantau{display:grid;grid-template-columns:1fr;gap:10px;margin:0 12px 12px}
+.kartu-pantau{background:#fff;border-radius:var(--r);padding:14px 16px;box-shadow:var(--bayang)}
+.kartu-pantau h3{margin:0 0 10px;font-size:15px}
+.bar-status{display:flex;height:14px;border-radius:8px;overflow:hidden;background:var(--garis);gap:2px}
+.bar-status i{display:block;min-width:6px}
+.legenda{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;font-size:13px}
+.legenda li{display:flex;align-items:center;gap:6px}
+.legenda b{margin-left:auto}
+.titik{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+.per-up3{display:flex;flex-direction:column;gap:8px}
+.baris-up3{display:grid;grid-template-columns:92px 1fr auto;align-items:center;gap:4px 10px;font-size:13px}
+.baris-up3 .nama{font-weight:600;font-size:12px;letter-spacing:.02em}
+.baris-up3 .jalur{height:10px;border-radius:6px;background:var(--panel);overflow:hidden}
+.baris-up3 .jalur i{display:block;height:100%;background:linear-gradient(90deg,var(--t5),var(--mint));border-radius:6px}
+.baris-up3 .kecil{grid-column:2 / 4;margin-top:-4px}
+.perhatian{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.perhatian button{width:100%;text-align:left;border:1px solid var(--garis);background:#fff;border-radius:12px;padding:8px 12px;cursor:pointer;display:flex;flex-direction:column;font:inherit}
+.perhatian button:hover{border-color:var(--mint)}
+.perhatian button span{font-size:13px;color:#b3261e}
+.panel-tabel{background:#fff;border-radius:var(--r);box-shadow:var(--bayang);margin:0 12px 16px;padding:14px}
+.tabel-kepala{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.tabel-kepala h2{margin:0;font-size:18px}
+.saring{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.saring input,.saring select{min-height:40px;border:1px solid var(--garis);border-radius:10px;padding:0 10px;font:inherit;font-size:14px;background:#fff;color:var(--tinta)}
+.saring input{flex:1 1 220px}
+.tabel-wadah{border:1px solid var(--garis);border-radius:12px;overflow:hidden}
+.tabel-wadah.gulir{overflow:auto;max-height:calc(100vh - 290px)}
+.tabel-lok{width:100%;border-collapse:collapse;font-size:14px}
+.tabel-lok th{background:#f8fafb;color:var(--abu);font-weight:600;font-size:12.5px;text-align:left;padding:10px 12px;border-bottom:1px solid var(--garis);white-space:nowrap}
+.tabel-lok th.urut{cursor:pointer;user-select:none}
+.tabel-lok th.urut::after{content:'\2195';opacity:.35;margin-left:4px}
+.tabel-lok th.naik::after{content:'\2191';opacity:1}
+.tabel-lok th.turun::after{content:'\2193';opacity:1}
+.tabel-lok td{padding:10px 12px;border-bottom:1px solid var(--garis);vertical-align:middle}
+.tabel-lok tbody tr{cursor:pointer;transition:background .12s}
+.tabel-lok tbody tr:hover{background:#f6fbfa}
+.tabel-lok tbody tr.jauh td:first-child b::after{content:'server';font-size:10px;font-weight:600;color:var(--t5);background:var(--mint-s);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle}
+.tabel-lok td b{display:block;font-size:14px}
+.tabel-lok td .sub{display:block;font-size:12.5px;color:var(--abu)}
+.tabel-lok .angka{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tabel-lok td.kecil,.tabel-lok td[data-label="Kelengkapan"]{white-space:nowrap}
+.pil-status{display:inline-flex;align-items:center;gap:6px;border:1px solid color-mix(in srgb,var(--w) 45%,#fff);color:color-mix(in srgb,var(--w) 80%,#000);background:color-mix(in srgb,var(--w) 10%,#fff);border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.pil-status i{width:7px;height:7px;border-radius:50%;background:var(--w)}
+.tag{display:inline-block;background:#eef2ff;color:#4338ca;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.mini-bar{display:inline-block;width:64px;height:7px;border-radius:5px;background:var(--garis);overflow:hidden;vertical-align:middle;margin-right:6px}
+.mini-bar i{display:block;height:100%;background:var(--mint)}
+.aksi-baris{white-space:nowrap;text-align:right}
+.ikon-btn{width:34px;height:34px;border-radius:9px;border:0;background:none;color:var(--abu);cursor:pointer;display:inline-grid;place-items:center}
+.ikon-btn svg{width:18px;height:18px;fill:currentColor}
+.ikon-btn:hover,.ikon-btn:focus-visible{background:var(--panel);color:var(--t8)}
+.ikon-btn.bahaya:hover{color:#b3261e;background:#fdecea}
+.halaman{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+.nomor-hal{display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:center}
+.nomor-hal button{min-width:34px;height:34px;border-radius:9px;border:0;background:none;font:inherit;font-size:14px;color:var(--abu);cursor:pointer}
+.nomor-hal button.on{background:var(--panel);color:var(--tinta);font-weight:700}
+.btn.kecilbtn{min-height:36px;padding:0 12px;font-size:14px}
+.btn[disabled]{opacity:.45;cursor:default}
+.kosong{text-align:center;color:var(--abu);padding:24px}
+/* tabel rekap lebar (Data Lokasi / Rekap Material UP3) */
+.tabel-rekap{border-collapse:separate;border-spacing:0;font-size:12.5px;min-width:100%}
+.tabel-rekap th{background:#eaf1f6;color:var(--tinta);font-weight:600;padding:6px 8px;border-right:1px solid #d6e0e8;border-bottom:1px solid #d6e0e8;text-align:center;vertical-align:middle;min-width:78px;position:sticky;top:0;z-index:2}
+.tabel-rekap thead tr:nth-child(2) th{top:29px}
+.tabel-rekap thead tr:nth-child(3) th{top:58px}
+.tabel-rekap th.grup{background:#dce6f1;text-transform:uppercase;font-size:11.5px;letter-spacing:.03em}
+.tabel-rekap td{padding:6px 8px;border-right:1px solid var(--garis);border-bottom:1px solid var(--garis);white-space:nowrap;background:#fff}
+.tabel-rekap .angka{text-align:right;font-variant-numeric:tabular-nums}
+.tabel-rekap .beku0{position:sticky;left:0;z-index:1;min-width:42px}
+.tabel-rekap .beku1{position:sticky;left:42px;z-index:1;min-width:190px;max-width:230px;white-space:normal;text-align:left;box-shadow:2px 0 0 #d6e0e8}
+.tabel-rekap th.beku0,.tabel-rekap th.beku1{z-index:3}
+.tabel-rekap tfoot td,.tabel-rekap tr.total td{background:#f2f2f2;font-weight:700;position:sticky;bottom:0}
+.tabel-rekap.material td:nth-child(2){font-weight:600}
+.tautan{background:none;border:0;padding:0;color:var(--t7);font:inherit;font-weight:600;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.panel-tabel.lebar{margin:12px}
+@media (min-width:700px){
+  .pantau{grid-template-columns:1.1fr 1.3fr 1fr}
+}
+@media (min-width:900px){
+  .ringkas{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .stat b{font-size:26px}
+  .pantau{margin:0 0 16px;gap:16px}
+  .kartu-pantau{border-radius:20px;padding:16px 18px}
+  .panel-tabel{margin:0 0 16px;border-radius:20px;padding:18px 20px}
+  .panel-tabel.lebar{margin:0;height:100%;display:flex;flex-direction:column}
+  .panel-tabel.lebar .tabel-wadah.gulir{flex:1;max-height:none}
+  body.masuk .side .side-nav{gap:2px}
+  body.masuk .side .side-nav button{padding:6px 4px;font-size:12px}
+}
+/* ponsel: baris tabel lokasi menjadi kartu */
+@media (max-width:699px){
+  .tabel-lok thead{display:none}
+  .tabel-lok,.tabel-lok tbody,.tabel-lok tr,.tabel-lok td{display:block;width:100%}
+  .tabel-lok tr{border-bottom:1px solid var(--garis);padding:10px 12px;display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+  .tabel-lok td{border:0;padding:2px 0;font-size:13.5px}
+  .tabel-lok td:first-child,.tabel-lok td.aksi-baris{grid-column:1 / 3}
+  .tabel-lok td[data-label]:not(:first-child)::before{content:attr(data-label);display:block;font-size:11.5px;color:var(--abu)}
+  .tabel-lok .angka{text-align:left}
+  .tabel-lok td.aksi-baris{text-align:left;margin-top:2px}
+  .halaman .btn.kecilbtn{padding:0 8px;font-size:13px}
+  .panel-tabel{padding:12px}
+  .tabel-rekap .beku1{min-width:120px;max-width:150px}
+}
