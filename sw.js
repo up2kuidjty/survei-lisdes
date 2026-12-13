@@ -2,8 +2,8 @@
  * sw.js — service worker: cangkang aplikasi tersedia tanpa sinyal, ubin peta yang pernah dilihat disimpan.
  * Ubah VERSI setiap kali berkas aplikasi diperbarui agar perangkat mengambil versi baru.
  */
-var VERSI = 'lisdes-proto1-v13';
-var CANGKANG = ['./', 'index.html', 'app.css', 'app.js', 'rules.js', 'lembar.js', 'logo-pln.js', 'xlsx-lembar.js', 'db.js', 'sync.js', 'config.js', 'master.js', 'manifest.json',
+var VERSI = 'lisdes-proto1-v14';
+var CANGKANG = ['./', 'index.html', 'app.css', 'app.js', 'rules.js', 'lembar.js', 'latar.js', 'logo-pln.js', 'xlsx-lembar.js', 'db.js', 'sync.js', 'config.js', 'master.js', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/qrcode/qrcode.js', 'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js'];
 var UBIN = 'lisdes-ubin', MAKS_UBIN = 3000;
@@ -29,8 +29,9 @@ self.addEventListener('fetch', function (e) {
   if (ubin(req.url)) {
     e.respondWith(caches.open(UBIN).then(function (c) {
       return c.match(req).then(function (hit) {
-        if (hit) return hit;
-        return fetch(req).then(function (r) { if (r.ok || r.type === 'opaque') { c.put(req, r.clone()); rapikan(); } return r; });
+        // ubin lama yang tersimpan tanpa izin CORS tidak bisa dipakai menyusun peta dasar: ambil ulang
+        if (hit && !(hit.type === 'opaque' && req.mode === 'cors')) return hit;
+        return fetch(req).then(function (r) { if (r.ok || r.type === 'opaque') { c.put(req, r.clone()); rapikan(); } return r; }).catch(function (e) { if (hit) return hit; throw e; });
       });
     }));
     return;

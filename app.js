@@ -260,8 +260,9 @@
     if (S.peta) { S.peta.invalidateSize(); return; }
     if (typeof L === 'undefined') { $('peta').textContent = 'Pustaka peta belum termuat. Buka sekali saat ada sinyal agar tersimpan untuk luring.'; return; }
     S.peta = L.map('peta', { zoomControl: false, attributionControl: true }).setView(CONFIG.PETA_AWAL, 16);
-    var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' });
-    var citra = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Citra &copy; Esri' });
+    // crossOrigin: ubin yang tersimpan saat survei bisa dipakai lagi untuk peta dasar lembar gambar tanpa sinyal
+    var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, attribution: '&copy; OpenStreetMap' });
+    var citra = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Citra &copy; Esri' });
     osm.addTo(S.peta);
     L.control.layers({ 'Peta jalan': osm, 'Citra satelit': citra }, null, { position: 'bottomleft' }).addTo(S.peta);
     L.control.zoom({ position: 'bottomright' }).addTo(S.peta);
@@ -881,10 +882,14 @@
     /* lembar gambar as-built */
     S.judulLembar = S.judulLembar || 'AS-BUILT DRAWING';
     S.halLembar = S.halLembar || 'auto'; S.arahLembar = S.arahLembar || 'auto';
+    if (S.latarLembar === undefined) S.latarLembar = 'osm';
     var wadah = el('div', { class: 'lembar-tumpuk' }), daftarSvg = [], fotoTerakhir = null, lencana = el('span', { id: 'infoLembar', class: 'badge' });
+    Latar.padaSiap = function () { if (wadah.isConnected) gambarLembar(fotoTerakhir); };
+    function tungguLatar() { if (Latar.sedangMemuat()) { toast('Peta dasar masih dimuat. Tunggu sebentar lalu coba lagi.'); return true; } return false; }
     function gambarLembar(fotoAwal) {
       fotoTerakhir = fotoAwal;
-      daftarSvg = Lembar.halaman(d, MASTER, { judul: S.judulLembar, baris: CONFIG.BARIS_KOLOM_REKAP, noGambar: '1/1', fotoAwal: fotoAwal, halaman: S.halLembar, orientasi: S.arahLembar });
+      daftarSvg = Lembar.halaman(d, MASTER, { judul: S.judulLembar, baris: CONFIG.BARIS_KOLOM_REKAP, noGambar: '1/1', fotoAwal: fotoAwal, halaman: S.halLembar, orientasi: S.arahLembar,
+        latar: S.latarLembar ? function (pr, area) { return Latar.minta(S.latarLembar, pr, area); } : null });
       wadah.innerHTML = ''; // SVG disusun sendiri dan seluruh teksnya sudah di-escape di lembar.js
       daftarSvg.forEach(function (sv) { var k = el('div', { class: 'lembar' + (S.zoomLembar ? ' zoom' : '') }); k.innerHTML = sv; wadah.appendChild(k); });
       lencana.textContent = daftarSvg.length + ' lembar';
@@ -903,16 +908,18 @@
         opsi(el('select', { 'aria-label': 'Judul lembar', onchange: function () { S.judulLembar = this.value; rekap(); } }), S.judulLembar, [['AS-BUILT DRAWING', 'As-Built Drawing'], ['GAMBAR RENCANA', 'Gambar Rencana']]),
         opsi(el('select', { 'aria-label': 'Jumlah lembar', onchange: function () { S.halLembar = this.value; gambarLembar(fotoTerakhir); } }), S.halLembar, [['auto', 'Lembar: otomatis'], ['1', '1 lembar'], ['2', '2 lembar'], ['3', '3 lembar'], ['4', '4 lembar']]),
         opsi(el('select', { 'aria-label': 'Arah peta', onchange: function () { S.arahLembar = this.value; gambarLembar(fotoTerakhir); } }), S.arahLembar, [['auto', 'Peta: putar agar penuh'], ['utara', 'Peta: utara ke atas']]),
+        opsi(el('select', { 'aria-label': 'Peta dasar', onchange: function () { S.latarLembar = this.value; gambarLembar(fotoTerakhir); } }), S.latarLembar, [['osm', 'Latar: peta jalan'], ['citra', 'Latar: citra satelit'], ['', 'Latar: tanpa peta']]),
         el('button', { class: 'btn sek', type: 'button', text: S.zoomLembar ? 'Pas layar' : 'Perbesar', onclick: function () { S.zoomLembar = !S.zoomLembar; rekap(); } }),
         el('button', { class: 'btn sek', type: 'button', text: 'Excel (bisa diedit)', onclick: function () {
           if (dalamPratinjau()) { toast('Unduhan tidak tersedia di pratinjau ini. Di aplikasi terpasang tombol ini menyimpan berkas .xlsx.'); return; }
+          if (tungguLatar()) return;
           ExcelLembar.buat(daftarSvg, { doc: d, rekap: rk, keterangan: kt })
             .then(function (b) { unduh(nama0 + '_asbuilt.xlsx', b); }, function (e) { toast('Gagal membuat Excel: ' + e.message); });
         } }),
-        el('button', { class: 'btn sek', type: 'button', text: 'PNG', onclick: function () { daftarSvg.forEach(function (sv, i) { kePNG(sv, function (b) { unduh(nama0 + '_asbuilt' + (daftarSvg.length > 1 ? '_lbr' + (i + 1) : '') + '.png', b); }); }); } }),
+        el('button', { class: 'btn sek', type: 'button', text: 'PNG', onclick: function () { if (tungguLatar()) return; daftarSvg.forEach(function (sv, i) { kePNG(sv, function (b) { unduh(nama0 + '_asbuilt' + (daftarSvg.length > 1 ? '_lbr' + (i + 1) : '') + '.png', b); }); }); } }),
         el('button', { class: 'btn sek', type: 'button', text: 'SVG', onclick: function () { daftarSvg.forEach(function (sv, i) { unduh(nama0 + '_asbuilt' + (daftarSvg.length > 1 ? '_lbr' + (i + 1) : '') + '.svg', sv, 'image/svg+xml'); }); } }),
         el('button', { class: 'btn sek', type: 'button', text: 'Edit data lembar', onclick: function () { editLembar(); } }),
-        el('button', { class: 'btn', type: 'button', text: 'Cetak / PDF', onclick: function () { cetak(daftarSvg); } })
+        el('button', { class: 'btn', type: 'button', text: 'Cetak / PDF', onclick: function () { if (!tungguLatar()) cetak(daftarSvg); } })
       ])
     ]));
     wadah.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-edit]')) editLembar(); });

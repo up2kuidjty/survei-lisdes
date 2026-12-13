@@ -78,7 +78,8 @@ var Lembar = (function () {
     var ox = area.x + (area.w - dx * s) / 2 - minX * s, oy = area.y + (area.h - dy * s) / 2 - minY * s;
     if (dx === 30) ox += (30 - (maxX - minX)) / 2 * s;
     if (dy === 30) oy += (30 - (maxY - minY)) / 2 * s;
-    return { f: function (tg) { var p = m(tg); return { x: p.x * s + ox, y: p.y * s + oy }; }, skala: s, q: q || 0 };
+    return { f: function (tg) { var p = m(tg); return { x: p.x * s + ox, y: p.y * s + oy }; }, skala: s, q: q || 0, lat0: lat0,
+      inv: function (X, Y) { var p = rotasi((X - ox) / s, (Y - oy) / s, -(q || 0)); return { lat: -p.y / ky, lon: p.x / kx }; } };
   }
   /* pilih sudut putar peta yang membuat jaringan paling besar mengisi bingkai (utara ikut diputar) */
   function proyeksiTerbaik(titik, area, pad, orientasi) {
@@ -175,6 +176,14 @@ var Lembar = (function () {
         sudutFoto = 'KA';
         pr = proyeksiTerbaik(titikP, { x: PETA.x, y: PETA.y, w: PETA.w - PW - 14, h: PETA.h }, pad, hal.orientasi);
       }
+    }
+    // peta dasar (jalan atau citra) di bawah jaringan, mengikuti proyeksi lembar ini
+    if (hal.latar) {
+      var lt = hal.latar(pr, PETA);
+      if (lt && lt.url) out += '<image data-latar="1" href="' + lt.url + '" x="' + PETA.x + '" y="' + PETA.y + '" width="' + PETA.w + '" height="' + PETA.h + '" preserveAspectRatio="none"/>' +
+        t(PETA.x + 6, PETA.y + PETA.h - 5, lt.atribusi, { size: 8, fill: '#3d4b55' });
+      else if (lt && lt.memuat) out += t(PETA.x + PETA.w / 2, PETA.y + PETA.h - 8, 'Memuat peta dasar...', { size: 10, italic: true, anchor: 'middle', fill: '#5b6b78' });
+      else if (lt && lt.gagal) out += t(PETA.x + PETA.w / 2, PETA.y + PETA.h - 8, 'Peta dasar tidak tersedia: ' + lt.gagal, { size: 10, italic: true, anchor: 'middle', fill: '#b3261e' });
     }
     var P = {};
     ts.concat(hs).forEach(function (tg) { P[tg.id] = pr.f(tg); });
@@ -490,6 +499,7 @@ var Lembar = (function () {
     var lok = doc.lokasi || {}, judul = opsi.judul || 'AS-BUILT DRAWING', baris = opsi.baris || 17;
     var rk = Rules.rekap(doc, master, baris), kt = Rules.keterangan(doc, master);
     var rencana = rencanaHalaman(doc, opsi);
+    if (opsi.latar) rencana.forEach(function (x) { x.h.latar = opsi.latar; x.p = peta(doc, x.h); }); // peta dasar hanya untuk susunan terpilih
     return rencana.map(function (x, i) {
       var total = rencana.length, out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" font-family="Arial, Helvetica, sans-serif" role="img" aria-label="' + esc(judul + ' ' + (lok.nama || '') + (total > 1 ? ' lembar ' + (i + 1) : '')) + '">';
       out += '<rect width="' + W + '" height="' + H + '" fill="#fff"/>' + r(4, 4, W - 8, H - 8, { stroke: '#13202b', sw: 1.4 });
@@ -523,6 +533,6 @@ var Lembar = (function () {
   }
   function svg(doc, master, opsi) { return halaman(doc, master, opsi)[0]; }
 
-  return { svg: svg, halaman: halaman, LEBAR: W, TINGGI: H };
+  return { svg: svg, halaman: halaman, LEBAR: W, TINGGI: H, PETA: PETA };
 })();
 if (typeof module !== 'undefined') module.exports = Lembar;
