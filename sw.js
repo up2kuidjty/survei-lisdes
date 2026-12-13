@@ -1,0 +1,45 @@
+/*
+ * sw.js — service worker: cangkang aplikasi tersedia tanpa sinyal, ubin peta yang pernah dilihat disimpan.
+ * Ubah VERSI setiap kali berkas aplikasi diperbarui agar perangkat mengambil versi baru.
+ */
+var VERSI = 'lisdes-proto1-v11';
+var CANGKANG = ['./', 'index.html', 'app.css', 'app.js', 'rules.js', 'lembar.js', 'logo-pln.js', 'xlsx-lembar.js', 'db.js', 'sync.js', 'config.js', 'master.js', 'manifest.json',
+  'icons/icon-192.png', 'icons/icon-512.png',
+  'vendor/qrcode/qrcode.js', 'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js'];
+var UBIN = 'lisdes-ubin', MAKS_UBIN = 3000;
+
+self.addEventListener('install', function (e) {
+  e.waitUntil(caches.open(VERSI).then(function (c) { return c.addAll(CANGKANG); }).then(function () { return self.skipWaiting(); }));
+});
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (ks) {
+    return Promise.all(ks.filter(function (k) { return k !== VERSI && k !== UBIN; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
+});
+function ubin(url) { return /tile\.openstreetmap\.org|arcgisonline\.com/.test(url); }
+function rapikan() {
+  return caches.open(UBIN).then(function (c) {
+    return c.keys().then(function (ks) { if (ks.length > MAKS_UBIN) return Promise.all(ks.slice(0, ks.length - MAKS_UBIN).map(function (k) { return c.delete(k); })); });
+  });
+}
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return; // API (POST) selalu ke jaringan
+  if (/script\.google|googleusercontent|accounts\.google/.test(req.url)) return;
+  if (ubin(req.url)) {
+    e.respondWith(caches.open(UBIN).then(function (c) {
+      return c.match(req).then(function (hit) {
+        if (hit) return hit;
+        return fetch(req).then(function (r) { if (r.ok || r.type === 'opaque') { c.put(req, r.clone()); rapikan(); } return r; });
+      });
+    }));
+    return;
+  }
+  e.respondWith(caches.match(req).then(function (hit) {
+    var jaringan = fetch(req).then(function (r) {
+      if (r.ok && new URL(req.url).origin === location.origin) caches.open(VERSI).then(function (c) { c.put(req, r.clone()); });
+      return r;
+    }).catch(function () { return hit; });
+    return hit || jaringan;
+  }));
+});

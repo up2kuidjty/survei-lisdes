@@ -1,0 +1,16 @@
+{
+  "name": "Survei Lisdes UP2K Jateng",
+  "short_name": "Survei Lisdes",
+  "description": "Survei tiang dan gawang, saran konstruksi Buku Saku Lisdes, rekap as-built",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#0f4752",
+  "lang": "id",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

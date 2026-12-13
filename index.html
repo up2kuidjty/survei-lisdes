@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f4752">
+<title>Survei Lisdes UP2K Jateng</title>
+<meta name="claude:search" content="Prototipe aplikasi survei jaringan listrik perdesaan untuk ponsel dan web: menandai tiang dengan GPS atau peta, membentuk gawang, menyarankan kode konstruksi menurut buku saku, dan merekap Bongkar Pasang serta Keterangan Tambahan as-built. Tampilan dasbor bertema teal dengan sidebar di web dan kartu serta tombol besar di ponsel. Mirip aplikasi survei lapangan atau pencatat aset jaringan.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside id="side" class="side">
+  <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2c-4 0-7 3-7 7 0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z" fill="#fff"/><path d="M13 5l-3 5h2l-1 4 3-5h-2z" fill="#0f4752"/></svg></span><b>Survei Lisdes</b></div>
+  <nav class="side-nav" aria-label="Navigasi utama">
+    <button data-nav="home"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Lokasi</button>
+    <button data-nav="tPeta"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z"/></svg>Peta</button>
+    <button data-nav="tTiang"><svg viewBox="0 0 24 24"><path d="M11 2h2v20h-2zM5 5h14v2H5zM7 9h10v2H7z"/></svg>Tiang</button>
+    <button data-nav="tRekap"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/></svg>Rekap</button>
+    <button data-nav="tInfo"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>Info</button>
+  </nav>
+  <div class="side-user" id="sideUser"></div>
+</aside>
+
+<header class="bar">
+  <button id="bBack" class="ikon" aria-label="Kembali" hidden>&#8592;</button>
+  <div class="judul"><span id="hSub">PLN UP2K Jateng</span><b id="hJudul">Survei Lisdes</b></div>
+  <button id="bSync" class="pill" aria-live="polite">Memuat...</button>
+</header>
+
+<main id="vLogin" class="view" hidden>
+  <section class="login">
+    <div class="ilustrasi" aria-hidden="true">
+      <svg viewBox="0 0 220 180">
+        <rect x="20" y="40" width="180" height="120" rx="26" fill="#ffffff" opacity=".14"/>
+        <path d="M36 140 C70 120 90 150 120 128 S170 118 196 130" stroke="#7fe0cf" stroke-width="5" fill="none" stroke-dasharray="10 8"/>
+        <rect x="104" y="62" width="8" height="80" fill="#fff"/><rect x="84" y="70" width="48" height="6" rx="3" fill="#fff"/>
+        <circle cx="88" cy="68" r="5" fill="#f26d6d"/><circle cx="128" cy="68" r="5" fill="#f26d6d"/>
+        <path d="M150 30c-13 0-23 10-23 23 0 17 23 41 23 41s23-24 23-41c0-13-10-23-23-23z" fill="#f26d6d"/>
+        <circle cx="150" cy="53" r="9" fill="#fff"/>
+      </svg>
+    </div>
+    <h1>Survei Lisdes</h1>
+    <p>Tandai tiang di lapangan, dapatkan saran konstruksi sesuai Buku Saku Lisdes, lalu rekap Bongkar Pasang dan Keterangan Tambahan as-built.</p>
+    <div id="gBtn" class="gbtn"></div>
+    <button id="bDemo" class="btn besar">Coba mode demo</button>
+    <p class="kecil">Prototipe tahap 1. Data mode demo hanya tersimpan di perangkat ini.</p>
+  </section>
+</main>
+
+<main id="vHome" class="view" hidden>
+  <section class="sapa" id="sapa"></section>
+  <section class="ringkas" id="ringkas"></section>
+  <div class="judul-bagian">
+    <h2>Semua lokasi</h2>
+    <div class="aksi-atas">
+      <button id="bContoh" class="btn sek">Muat contoh</button>
+      <button id="bBaru" class="btn">+ Lokasi baru</button>
+    </div>
+  </div>
+  <div id="daftar" class="daftar grid"></div>
+  <p class="kecil tengah" id="infoAkun"></p>
+</main>
+
+<main id="vLok" class="view" hidden>
+  <section id="tPeta" class="tab">
+    <div id="peta"></div>
+    <div class="peta-atas">
+      <label>Ruas berikut
+        <select id="selJenis"></select>
+      </label>
+      <button id="bInduk" class="chip" title="Tiang induk untuk gawang berikutnya">Induk: -</button>
+      <div class="seg" id="segObjek" role="group" aria-label="Yang ditandai">
+        <button data-o="tiang" class="on">Tiang</button><button data-o="rumah">Rumah</button>
+      </div>
+      <div class="seg" id="segCara" role="group" aria-label="Cara menandai">
+        <button data-m="gps" class="on">GPS</button><button data-m="plot">Plot</button>
+      </div>
+    </div>
+    <button id="bLokasiSaya" class="fab kecil-fab" aria-label="Ke posisi saya">&#9678;</button>
+    <button id="bTandai" class="tandai">Tandai tiang di sini</button>
+    <div id="gpsOverlay" class="gps" hidden><b>Mengunci GPS</b><span id="gpsTxt">menunggu sinyal satelit...</span><button id="bGpsBatal" class="btn sek">Batal</button></div>
+  </section>
+  <section id="tTiang" class="tab scrollable" hidden><div id="listTiang" class="daftar"></div></section>
+  <section id="tRekap" class="tab scrollable" hidden><div id="rekapIsi" class="kertas"></div></section>
+  <section id="tInfo" class="tab scrollable" hidden><form id="fInfo" class="form kertas"></form></section>
+  <nav class="tabs" role="tablist">
+    <button data-t="tPeta" class="on">Peta</button><button data-t="tTiang">Tiang</button><button data-t="tRekap">Rekap</button><button data-t="tInfo">Info</button>
+  </nav>
+</main>
+
+<div id="sheet" class="sheet" hidden role="dialog" aria-modal="true"><div class="sheet-isi" id="sheetIsi"></div></div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="master.js"></script>
+<script src="rules.js"></script>
+<script src="vendor/qrcode/qrcode.js"></script>
+<script src="logo-pln.js"></script>
+<script src="lembar.js"></script>
+<script src="xlsx-lembar.js"></script>
+<script src="db.js"></script>
+<script src="sync.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
