@@ -76,7 +76,8 @@ var Lembar = (function () {
     } else {
       out += '<circle cx="' + p.x + '" cy="' + p.y + '" r="5.5" fill="#fff" stroke="' + warna + '" stroke-width="2.2"/>';
     }
-    if (tg.fco) out += simbolFCO(p.x + 13, p.y + 2, warna);
+    // FCO di pojok kiri bawah tiang, dengan latar putih tipis agar tidak tertutup garis jaringan
+    if (tg.fco) out += '<rect x="' + (p.x - 21).toFixed(1) + '" y="' + (p.y + 5).toFixed(1) + '" width="13" height="13" rx="2" fill="#fff" fill-opacity="0.85"/>' + simbolFCO(p.x - 14.5, p.y + 11.5, warna);
     return out;
   }
   function panahSchoor(p, arahX, arahY, warna) {
