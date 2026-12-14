@@ -259,6 +259,14 @@ var Lembar = (function () {
       g += '<rect x="' + (q.x - 6).toFixed(1) + '" y="' + (q.y - 6).toFixed(1) + '" width="12" height="12" fill="' + (rm.status === 'SUDAH' ? '#9aa7b2' : '#f7941d') + '" stroke="#ffd400" stroke-width="2"/>';
       label.push({ x: q.x - 8, y: q.y - 8, w: 16, h: 16 });
     });
+    // garis bantu: tiang awal -> panel foto, supaya pelaksana tahu foto itu milik tiang yang mana
+    if (fa && fa.id && P[fa.id] && !hantu[fa.id]) {
+      var pA = P[fa.id], bxF = kotakSudut(sudutFoto, PW, tinggiPanel(fa)), tpF = titikTepi(bxF, pA);
+      ruas.push({ a: pA, b: tpF, bantu: true }); // kotak konstruksi menghindari garis bantu ini
+      g += l(pA.x, pA.y, tpF.x, tpF.y, { stroke: '#2c5aa0', sw: 1.6, dash: '6 4' }) +
+        '<circle cx="' + tpF.x.toFixed(1) + '" cy="' + tpF.y.toFixed(1) + '" r="3" fill="#2c5aa0"/>' +
+        '<circle cx="' + pA.x.toFixed(1) + '" cy="' + pA.y.toFixed(1) + '" r="12" fill="none" stroke="#2c5aa0" stroke-width="2"/>';
+    }
     ts.forEach(function (tg) {
       g += simbolTiang(P[tg.id], tg);
       if (tg.absw) { // ABSW dipasang di ruas pertama dari tiang ini
@@ -323,9 +331,10 @@ var Lembar = (function () {
     for (var i = 0; i < n; i++) for (var j = 0; j < n; j++) if (q.isDark(i, j)) d += 'M' + (x + (j + tepi) * s).toFixed(2) + ' ' + (y + (i + tepi) * s).toFixed(2) + 'h' + s.toFixed(2) + 'v' + s.toFixed(2) + 'h-' + s.toFixed(2) + 'z';
     return '<rect x="' + x + '" y="' + y + '" width="' + ukuran + '" height="' + ukuran + '" fill="#fff"/><path d="' + d + '" fill="#000" shape-rendering="crispEdges"/>';
   }
+  function tinggiPanel() { return 20 + 112 + 6 + 66 + 8; }
   function panelFoto(fa, bx) {
     var w = PANEL_FOTO.w, x = bx.x, y = bx.y, out = '';
-    var fh = 112, qr = 66, h = 20 + fh + 6 + qr + 8;
+    var fh = 112, qr = 66, h = tinggiPanel(fa);
     out += r(x, y, w, h, { fill: '#fff', stroke: '#13202b', sw: 1 });
     out += r(x, y, w, 17, { fill: '#2c5aa0', stroke: '#2c5aa0' }) + t(x + w / 2, y + 12.5, 'Tiang awal ' + (fa.no || ''), { size: 10, bold: true, anchor: 'middle', fill: '#fff' });
     var fy = y + 20;
@@ -334,7 +343,9 @@ var Lembar = (function () {
       out += '<clipPath id="klipFoto"><rect x="' + (x + 6) + '" y="' + fy + '" width="' + (w - 12) + '" height="' + fh + '"/></clipPath>' +
         '<image href="' + fa.dataUrl + '" x="' + (x + 6) + '" y="' + fy + '" width="' + (w - 12) + '" height="' + fh + '" preserveAspectRatio="xMidYMid meet" clip-path="url(#klipFoto)"/>';
     } else {
-      out += r(x + 6, fy, w - 12, fh, { fill: '#f1f4f6', stroke: '#c9d3da' }) + t(x + w / 2, fy + fh / 2, 'Belum ada foto tiang', { size: 10, anchor: 'middle', fill: '#5b6b78' });
+      var ket = fa.memuat ? 'Memuat foto tiang...' : (fa.belumUnggah ? 'Foto belum terkirim ke server' : 'Belum ada foto tiang');
+      out += r(x + 6, fy, w - 12, fh, { fill: '#f1f4f6', stroke: '#c9d3da' }) + t(x + w / 2, fy + fh / 2, ket, { size: 10, anchor: 'middle', fill: '#5b6b78' });
+      if (fa.belumUnggah) out += t(x + w / 2, fy + fh / 2 + 14, 'buka & sinkronkan di HP survei', { size: 8, anchor: 'middle', fill: '#5b6b78' });
     }
     var qy = fy + fh + 6;
     out += '<a href="' + esc(urlMaps(fa.lat, fa.lon)) + '" target="_blank">' + qrSvg(urlMaps(fa.lat, fa.lon), x + 6, qy, qr) + '</a>';
@@ -384,40 +395,73 @@ var Lembar = (function () {
     return l(x1, y1, x2 - ux * 5, y2 - uy * 5, { stroke: warna, sw: 1.4 }) +
       '<path d="M' + x2.toFixed(1) + ' ' + y2.toFixed(1) + 'L' + (x2 - ux * 7 + px * 3.2).toFixed(1) + ' ' + (y2 - uy * 7 + py * 3.2).toFixed(1) + 'L' + (x2 - ux * 7 - px * 3.2).toFixed(1) + ' ' + (y2 - uy * 7 - py * 3.2).toFixed(1) + 'Z" fill="' + warna + '"/>';
   }
+  /* ---------- tabel sel: digambar sebagai SVG dan dibawa apa adanya ke Excel sebagai sel ----------
+   * sel: { x0, x1, y0, y1 (relatif KANAN.x untuk x), v: isi, g: gaya, id?: nama sel, f?: rumus dgn {id} } */
+  var GAYA_SEL = {
+    judul: { size: 10, bold: true },
+    kp: { size: 9.5, bold: true, fill: MERAH, al: 'c', bingkai: '#ff5a5a' },
+    kn: { size: 9, fill: MERAH, bingkai: '#ff8a8a' }, ks: { size: 9, fill: MERAH, bingkai: '#ff8a8a' }, kq: { size: 9, fill: MERAH, al: 'r', bingkai: '#ff8a8a' },
+    cat: { size: 8.5, italic: true, fill: '#5b6b78' },
+    tl: { size: 9 }, tlb: { size: 9, bold: true }, te: { size: 9, al: 'c' },
+    tv: { size: 9, al: 'r', angka: 2 }, tvb: { size: 9, bold: true, al: 'r', angka: 2 }, tu: { size: 9 }, tub: { size: 9, bold: true },
+    tk: { size: 9, al: 'r', angka: 3 }, tku: { size: 9 }
+  };
+  function tampilSel(c) {
+    var g = GAYA_SEL[c.g] || {}, v = c.v;
+    if (typeof v === 'number') v = g.angka === 3 ? v.toLocaleString('id-ID', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : v.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+    return v === null || v === undefined ? '' : String(v);
+  }
+  function tabelSel(nama, sel) {
+    var x = KANAN.x, out = '';
+    sel.forEach(function (c) {
+      var g = GAYA_SEL[c.g] || {}, x0 = x + c.x0, x1 = x + c.x1, teks = tampilSel(c);
+      if (g.bingkai) out += r(x0, c.y0, x1 - x0, c.y1 - c.y0, { fill: '#fff', stroke: g.bingkai, sw: g.bold ? 0.6 : 0.4 });
+      if (!teks) return;
+      var tx = g.al === 'c' ? (x0 + x1) / 2 : (g.al === 'r' ? x1 - 3 : x0 + 3), ty = c.y0 + (c.y1 - c.y0) * 0.5 + g.size * 0.35;
+      out += t(tx, ty, c.lebarTeks ? potong(teks, c.lebarTeks) : teks, { size: g.size, bold: g.bold, italic: g.italic, fill: g.fill, anchor: g.al === 'c' ? 'middle' : (g.al === 'r' ? 'end' : null) });
+    });
+    var data = sel.map(function (c) { var o = { x0: x + c.x0, x1: x + c.x1, y0: +c.y0.toFixed(2), y1: +c.y1.toFixed(2), v: c.v, g: c.g }; if (c.id) o.id = c.id; if (c.f) o.f = c.f; return o; });
+    return '<g data-sel="' + esc(JSON.stringify({ nama: nama, sel: data })) + '">' + out + '</g>';
+  }
+  // kedua tabel memakai batas kolom yang sama (0,152,184,208,234,314,360,392,416) supaya di Excel jatuh di kolom yang sama
   function bongkarPasang(y, rk, baris) {
-    var x = KANAN.x, w = KANAN.w, h = 12.5, out = '', half = w / 2;
-    out += t(x + 4, y + 11, 'Bongkar Pasang Konstruksi :', { size: 10, bold: true }); y += 15;
-    out += r(x, y, w, h, { fill: '#fff', stroke: '#ff5a5a', sw: 0.6 }) + t(x + half / 2, y + 9.5, 'Pasang', { size: 9.5, bold: true, anchor: 'middle', fill: MERAH }) + t(x + half * 1.5, y + 9.5, 'Pasang', { size: 9.5, bold: true, anchor: 'middle', fill: MERAH });
-    y += h;
-    var y0 = y;
+    var h = 12.5, sel = [];
+    sel.push({ x0: 0, x1: 416, y0: y, y1: y + 15, v: 'Bongkar Pasang Konstruksi :', g: 'judul' }); y += 15;
+    sel.push({ x0: 0, x1: 208, y0: y, y1: y + h, v: 'Pasang', g: 'kp' }, { x0: 208, x1: 416, y0: y, y1: y + h, v: 'Pasang', g: 'kp' }); y += h;
     for (var i = 0; i < baris; i++) {
       [rk.kiri[i], rk.kanan[i]].forEach(function (it, c) {
-        var bx = x + c * half;
-        out += r(bx, y, half, h, { stroke: '#ff8a8a', sw: 0.4 });
-        if (it) out += t(bx + 3, y + 9.5, potong(it.n, 24), { size: 9, fill: MERAH }) + t(bx + half - 52, y + 9.5, it.s, { size: 9, fill: MERAH }) + t(bx + half - 4, y + 9.5, it.q, { size: 9, fill: MERAH, anchor: 'end' });
+        var o = c * 208;
+        sel.push({ x0: o, x1: o + 152, y0: y, y1: y + h, v: it ? it.n : '', g: 'kn', lebarTeks: 26 },
+          { x0: o + 152, x1: o + 184, y0: y, y1: y + h, v: it ? it.s : '', g: 'ks' },
+          { x0: o + 184, x1: o + 208, y0: y, y1: y + h, v: it ? Number(it.q) : '', g: 'kq' });
       });
       y += h;
     }
-    out += l(x + half - 56, y0, x + half - 56, y, { stroke: '#ff8a8a', sw: 0.4 }) + l(x + w - 56, y0, x + w - 56, y, { stroke: '#ff8a8a', sw: 0.4 }) +
-      l(x + half - 24, y0, x + half - 24, y, { stroke: '#ff8a8a', sw: 0.4 }) + l(x + w - 24, y0, x + w - 24, y, { stroke: '#ff8a8a', sw: 0.4 });
-    if (rk.daftar.length > baris * 2) out += t(x + 4, y + 10, '+ ' + (rk.daftar.length - baris * 2) + ' baris lagi di rekap', { size: 8.5, italic: true, fill: '#5b6b78' }), y += 12;
-    return { svg: out, y: y };
+    if (rk.daftar.length > baris * 2) { sel.push({ x0: 0, x1: 416, y0: y, y1: y + 12, v: '+ ' + (rk.daftar.length - baris * 2) + ' baris lagi di rekap', g: 'cat' }); y += 12; }
+    return { svg: tabelSel('bongkar', sel), y: y };
   }
   function keterangan(y, kt) {
-    var x = KANAN.x, out = '', h = 11.5;
-    out += t(x + 4, y + 11, 'Keterangan Tambahan :', { size: 10, bold: true }); y += 16;
-    kt.baris.forEach(function (b) {
+    var h = 11.5, sel = [], id = {};
+    sel.push({ x0: 0, x1: 416, y0: y, y1: y + 16, v: 'Keterangan Tambahan :', g: 'judul' }); y += 16;
+    kt.baris.forEach(function (b, i) {
       var tebal = /^Total|^Subtotal|^Trafo/.test(b[0]);
       if (/^Total Jarak JTR|^Trafo|^Total Panjang A3C/.test(b[0])) y += 4;
-      out += t(x + 4, y + 9, b[0], { size: 9, bold: tebal });
-      if (b[1] !== null) {
-        out += t(x + 238, y + 9, '=', { size: 9 }) + t(x + 312, y + 9, Number(b[1]).toLocaleString('id-ID', { maximumFractionDigits: 2 }), { size: 9, bold: tebal, anchor: 'end' }) + t(x + 318, y + 9, b[2], { size: 9, bold: tebal });
-        if (b[3] !== undefined) out += t(x + w(), y + 9, Number(b[3]).toLocaleString('id-ID', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' ' + b[4], { size: 9, anchor: 'end' });
-      }
+      var k = 'b' + i; id[b[0]] = k;
+      if (b[1] === null) { sel.push({ x0: 0, x1: 416, y0: y, y1: y + h, v: b[0], g: tebal ? 'tlb' : 'tl' }); y += h; return; }
+      sel.push({ x0: 0, x1: 208, y0: y, y1: y + h, v: b[0], g: tebal ? 'tlb' : 'tl' }, { x0: 208, x1: 234, y0: y, y1: y + h, v: '=', g: 'te' },
+        { x0: 234, x1: 314, y0: y, y1: y + h, v: Number(b[1]), g: tebal ? 'tvb' : 'tv', id: k },
+        { x0: 314, x1: 360, y0: y, y1: y + h, v: b[2], g: tebal ? 'tub' : 'tu' });
+      if (b[3] !== undefined) sel.push({ x0: 360, x1: 392, y0: y, y1: y + h, v: Number(b[3]), g: 'tk', f: '{' + k + '}/1000' }, { x0: 392, x1: 416, y0: y, y1: y + h, v: b[4], g: 'tku' });
       y += h;
     });
-    function w() { return KANAN.w - 6; }
-    return { svg: out, y: y };
+    // rumus Excel: angka total ikut berubah bila panjang atau jumper diedit
+    function rumus(label, f) { var k = id[label]; if (!k) return; sel.forEach(function (c) { if (c.id === k) c.f = f; }); }
+    var ref = function (lbl) { return id[lbl] ? '{' + id[lbl] + '}' : '0'; };
+    rumus('Subtotal Panjang A3C', ['Panjang AAAC 1 x 70 mm2', 'Panjang AAAC 2 x 70 mm2', 'Panjang AAAC 3 x 70 mm2', 'Jumper A3C'].map(ref).join('+'));
+    rumus('Total Panjang A3C', 'ROUNDDOWN(' + ref('Subtotal Panjang A3C') + '+' + ref('Jumper A3C (trafo)') + ',0)');
+    rumus('Total Panjang NFA2X-T 2x70+N.70mm2', 'IF(' + ref('Panjang NFA2X-T 2x70+N.70mm2') + '>0,' + ref('Panjang NFA2X-T 2x70+N.70mm2') + '+' + ref('Jumper NFA2X-T (trafo)') + ',0)');
+    rumus('Total Panjang NFA2X-T 3x70+N.70mm2', ref('Panjang NFA2X-T 3x70+N.70mm2'));
+    return { svg: tabelSel('keterangan', sel), y: y };
   }
   function blokJudul(y, lok, judul) {
     var x = KANAN.x, w = KANAN.w, out = '<g data-edit="judul" style="cursor:pointer">', h = 14;
@@ -524,7 +568,7 @@ var Lembar = (function () {
     var n = Object.keys(Rules.indeks(doc).tiang).length;
     function coba(k) {
       var hal = k === 1 ? [{ ids: null, no: 1, total: 1 }] : bagiHalaman(doc, k);
-      var hasil = hal.map(function (h, i) { h.orientasi = opsi.orientasi; h.fotoAwal = i === 0 ? opsi.fotoAwal : null; return { h: h, p: peta(doc, h) }; });
+      var hasil = hal.map(function (h, i) { h.orientasi = opsi.orientasi; var fa = opsi.fotoAwal, iFoto = 0; if (fa && fa.id) hal.forEach(function (x, j) { if (x.ids && x.ids[fa.id]) iFoto = j; }); h.fotoAwal = i === iFoto ? fa : null; return { h: h, p: peta(doc, h) }; });
       return hasil;
     }
     if (minta) return coba(Math.min(minta, Math.max(1, n)));

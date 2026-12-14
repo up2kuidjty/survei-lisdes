@@ -26,11 +26,35 @@ var ExcelLembar = (function () {
   function E(v) { return Math.round(v * EMU); }
   function num(el, a, d) { var v = parseFloat(el.getAttribute(a)); return isNaN(v) ? d : v; }
 
-  /* ---------- jangkar sel ---------- */
-  function sel(px, ukuran) { var i = Math.max(0, Math.floor(px / ukuran)); return { i: i, off: E(px - i * ukuran) }; }
+  /* ---------- kisi kolom/baris ----------
+   * Kisi baku 64 x 20 px, tetapi batas tabel (Bongkar Pasang, Keterangan Tambahan) dijadikan batas kolom/baris
+   * supaya tabel itu bisa ditulis sebagai sel Excel biasa tepat di posisinya pada gambar. */
+  var KISI = null;
+  function susunBatas(wajib, ujung, langkah, minimal) {
+    var w = wajib.map(Math.round).filter(function (v) { return v > 0 && v < ujung; }).sort(function (a, b) { return a - b; });
+    w = w.filter(function (v, i) { return i === 0 || v - w[i - 1] >= 1; });
+    var out = [0], i = 0;
+    while (out[out.length - 1] < ujung) {
+      var akhir = out[out.length - 1], berikut = i < w.length ? w[i] : ujung;
+      if (berikut <= akhir) { i++; continue; }
+      var dalamTabel = w.length && akhir >= w[0] && berikut <= w[w.length - 1]; // di dalam tabel: jangan dipecah
+      if (berikut - akhir <= langkah || dalamTabel) { out.push(berikut); i++; continue; }
+      var cand = akhir + langkah;
+      out.push(berikut - cand < minimal ? Math.round((akhir + berikut) / 2) : cand);
+    }
+    return out;
+  }
+  function kisiBaku() { return { kol: susunBatas([], 1400, KOL, 12), bar: susunBatas([], 990, BAR, 6) }; }
+  function sel(px, batas) {
+    var i = 0;
+    while (i < batas.length - 2 && px >= batas[i + 1]) i++;
+    if (px < 0) px = 0;
+    return { i: i, off: E(Math.max(0, px - batas[i])) };
+  }
   function jangkar(x0, y0, w, h, isi) {
     w = Math.max(w, 0.01); h = Math.max(h, 0.01);
-    var c1 = sel(x0, KOL), r1 = sel(y0, BAR), c2 = sel(x0 + w, KOL), r2 = sel(y0 + h, BAR);
+    var K = KISI || kisiBaku();
+    var c1 = sel(x0, K.kol), r1 = sel(y0, K.bar), c2 = sel(x0 + w, K.kol), r2 = sel(y0 + h, K.bar);
     return '<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>' + c1.i + '</xdr:col><xdr:colOff>' + c1.off + '</xdr:colOff><xdr:row>' + r1.i + '</xdr:row><xdr:rowOff>' + r1.off + '</xdr:rowOff></xdr:from>' +
       '<xdr:to><xdr:col>' + c2.i + '</xdr:col><xdr:colOff>' + c2.off + '</xdr:colOff><xdr:row>' + r2.i + '</xdr:row><xdr:rowOff>' + r2.off + '</xdr:rowOff></xdr:to>' + isi + '<xdr:clientData/></xdr:twoCellAnchor>';
   }
@@ -44,17 +68,18 @@ var ExcelLembar = (function () {
   }
 
   /* ---------- penyusun objek ---------- */
-  function Gambar() { this.id = 1; this.isi = []; this.media = []; }
+  function Gambar() { this.id = 1; this.isi = []; this.media = []; this.sel = []; }
+  Gambar.prototype.j = function (x0, y0, w, h, isi) { KISI = this.kisi; return jangkar(x0, y0, w, h, isi); };
   Gambar.prototype.nv = function (nama, tx) { this.id++; return '<xdr:nvSpPr><xdr:cNvPr id="' + this.id + '" name="' + x(nama) + ' ' + this.id + '"/><xdr:cNvSpPr' + (tx ? ' txBox="1"' : '') + '/></xdr:nvSpPr>'; };
   Gambar.prototype.bentuk = function (prst, x0, y0, w, h, fill, stroke, sw, putus, teks) {
-    this.isi.push(jangkar(x0, y0, w, h, '<xdr:sp macro="" textlink="">' + this.nv(prst === 'ellipse' ? 'Lingkaran' : 'Kotak', !!teks) +
+    this.isi.push(this.j(x0, y0, w, h, '<xdr:sp macro="" textlink="">' + this.nv(prst === 'ellipse' ? 'Lingkaran' : 'Kotak', !!teks) +
       '<xdr:spPr>' + xfrm(x0, y0, w, h) + '<a:prstGeom prst="' + prst + '"><a:avLst/></a:prstGeom>' + isian(fill) + garis(stroke, sw, putus) + '</xdr:spPr>' + (teks || '') + '</xdr:sp>'));
   };
   Gambar.prototype.garis = function (x1, y1, x2, y2, stroke, sw, putus) {
     var flip = ((x2 - x1) >= 0) === ((y2 - y1) >= 0) ? '' : ' flipV="1"';
     var x0 = Math.min(x1, x2), y0 = Math.min(y1, y2), w = Math.abs(x2 - x1), h = Math.abs(y2 - y1);
     this.id++;
-    this.isi.push(jangkar(x0, y0, w, h, '<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="' + this.id + '" name="Garis ' + this.id + '"/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>' +
+    this.isi.push(this.j(x0, y0, w, h, '<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="' + this.id + '" name="Garis ' + this.id + '"/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>' +
       '<xdr:spPr>' + xfrm(x0, y0, w, h, flip) + '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>' + garis(stroke, sw, putus) + '</xdr:spPr></xdr:cxnSp>'));
   };
   Gambar.prototype.jalur = function (sub, fill, stroke, sw) { // sub: [[{x,y},...,tutup], ...]
@@ -67,7 +92,7 @@ var ExcelLembar = (function () {
       p.titik.forEach(function (q, i) { d += (i ? '<a:lnTo>' : '<a:moveTo>') + '<a:pt x="' + E(q.x - x0) + '" y="' + E(q.y - y0) + '"/>' + (i ? '</a:lnTo>' : '</a:moveTo>'); });
       if (p.tutup) d += '<a:close/>';
     });
-    this.isi.push(jangkar(x0, y0, w, h, '<xdr:sp macro="" textlink="">' + this.nv('Bentuk') + '<xdr:spPr>' + xfrm(x0, y0, w, h) +
+    this.isi.push(this.j(x0, y0, w, h, '<xdr:sp macro="" textlink="">' + this.nv('Bentuk') + '<xdr:spPr>' + xfrm(x0, y0, w, h) +
       '<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="' + W + '" h="' + H + '">' + d + '</a:path></a:pathLst></a:custGeom>' +
       isian(fill) + garis(stroke, sw) + '</xdr:spPr></xdr:sp>'));
   };
@@ -88,7 +113,7 @@ var ExcelLembar = (function () {
     var w = s.length * size * 0.62 + 6, h = size * 1.3, x0 = anchor === 'middle' ? bx - w / 2 : (anchor === 'end' ? bx - w : bx);
     var o = { teks: s, size: size, bold: el.getAttribute('font-weight') === '700', italic: el.getAttribute('font-style') === 'italic', fill: warna(el.getAttribute('fill')) || '000000', algn: { start: 'l', middle: 'ctr', end: 'r' }[anchor] };
     this.id++;
-    this.isi.push(jangkar(x0, by - size * 1.02, w, h, '<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="' + this.id + '" name="Teks ' + this.id + '"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr>' +
+    this.isi.push(this.j(x0, by - size * 1.02, w, h, '<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="' + this.id + '" name="Teks ' + this.id + '"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr>' +
       '<xdr:spPr>' + xfrm(x0, by - size * 1.02, w, h) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr>' + badanTeks([o], {}) + '</xdr:sp>'));
   };
   Gambar.prototype.kotakKonstruksi = function (g) { // kotak + beberapa baris teks menjadi satu kotak teks Excel
@@ -106,7 +131,7 @@ var ExcelLembar = (function () {
     var ext = m[1] === 'png' ? 'png' : 'jpeg', rid = 'rId' + (this.media.length + 1);
     this.media.push({ rid: rid, ext: ext, data: m[2] });
     this.id++;
-    this.isi.push(jangkar(x0, y0, w, h, '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + this.id + '" name="' + x(nama) + '"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+    this.isi.push(this.j(x0, y0, w, h, '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + this.id + '" name="' + x(nama) + '"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
       '<xdr:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr>' + xfrm(x0, y0, w, h) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'));
   };
   Gambar.prototype.xml = function () {
@@ -139,10 +164,18 @@ var ExcelLembar = (function () {
   function dariSvg(svgStr) {
     var dom = new DOMParser().parseFromString(svgStr, 'image/svg+xml'), gb = new Gambar(), tunda = [];
     var akar = dom.documentElement, LEBAR = num(akar, 'width', 0) || (akar.getAttribute('viewBox') || '0 0 1400 990').split(/\s+/).map(Number)[2];
+    // tabel sel lebih dulu: batasnya menentukan kisi kolom/baris sheet
+    [].slice.call(akar.querySelectorAll('g[data-sel]')).forEach(function (g) {
+      try { var d = JSON.parse(g.getAttribute('data-sel')); d.sel.forEach(function (c) { gb.sel.push(c); }); } catch (e) { /* abaikan tabel rusak */ }
+    });
+    var bx = [], by = [];
+    gb.sel.forEach(function (c) { bx.push(c.x0, c.x1); by.push(c.y0, c.y1); });
+    gb.kisi = { kol: susunBatas(bx, 1400, KOL, 12), bar: susunBatas(by, 990, BAR, 6) };
     function jalan(el) {
       [].slice.call(el.children).forEach(function (c) {
         var tag = c.tagName.replace(/^.*:/, '').toLowerCase();
         if (tag === 'clippath' || tag === 'defs' || tag === 'title') return;
+        if (tag === 'g' && c.getAttribute('data-sel')) return; // sudah menjadi sel
         if (tag === 'g' && c.getAttribute('data-kotak')) return gb.kotakKonstruksi(c);
         if (tag === 'g' || tag === 'a') return jalan(c);
         var fill = c.getAttribute('fill'), stroke = warna(c.getAttribute('stroke')), sw = num(c, 'stroke-width', 1), putus = !!c.getAttribute('stroke-dasharray');
@@ -197,11 +230,56 @@ var ExcelLembar = (function () {
       lebar.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols><sheetData>' + rows + '</sheetData>' +
       '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait"/></worksheet>';
   }
-  function sheetGambar(n) {
-    var kolom = Math.ceil(1400 / KOL), baris = Math.ceil(990 / BAR);
+  function fon(sz, b, i, rgb) { return '<font>' + (b ? '<b/>' : '') + (i ? '<i/>' : '') + '<sz val="' + sz + '"/><color rgb="FF' + rgb + '"/><name val="Arial"/><family val="2"/></font>'; }
+  function xf(font, border, al, fmt) {
+    return '<xf numFmtId="' + (fmt || 0) + '" fontId="' + font + '" fillId="0" borderId="' + (border || 0) + '" xfId="0" applyFont="1"' + (border ? ' applyBorder="1"' : '') + (fmt ? ' applyNumberFormat="1"' : '') +
+      ' applyAlignment="1"><alignment horizontal="' + (al || 'left') + '" vertical="center"' + (al === 'left' || !al ? ' indent="0"' : '') + '/></xf>';
+  }
+  function bingkai(rgb) { var s = '<color rgb="FF' + rgb + '"/>'; return '<border><left style="thin">' + s + '</left><right style="thin">' + s + '</right><top style="thin">' + s + '</top><bottom style="thin">' + s + '</bottom><diagonal/></border>'; }
+  var GAYA_GAMBAR = '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.000"/></numFmts>' +
+    '<fonts count="8"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font>' +
+    fon(7, 0, 0, 'E4002B') + fon(7, 1, 0, 'E4002B') + fon(7, 0, 0, '13202B') + fon(7, 1, 0, '13202B') + fon(7.5, 1, 0, '13202B') + fon(6.5, 0, 1, '5B6B78') + '</fonts>' +
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>' + bingkai('FF8A8A') + bingkai('FF5A5A') + '</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="18"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>' +
+    xf(6) + xf(3, 2, 'center') + xf(2, 1) + xf(2, 1) + xf(2, 1, 'right') + xf(7) +
+    xf(4) + xf(5) + xf(4, 0, 'center') + xf(4, 0, 'right') + xf(5, 0, 'right') + xf(4) + xf(5) + xf(4, 0, 'right', 164) + xf(4) +
+    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>';
+  var GAYA_GB = { judul: 3, kp: 4, kn: 5, ks: 6, kq: 7, cat: 8, tl: 9, tlb: 10, te: 11, tv: 12, tvb: 13, tu: 14, tub: 15, tk: 16, tku: 17 };
+  function sheetGambar(n, gb) {
+    var K = gb.kisi || kisiBaku(), kolom = K.kol.length - 1, baris = K.bar.length - 1;
+    function idx(batas, v) { var r = Math.round(v), best = 0; for (var i = 0; i < batas.length; i++) if (Math.abs(batas[i] - r) < Math.abs(batas[best] - r)) best = i; return best; }
+    var isi = {}, gabung = [], ref = {};
+    gb.sel.forEach(function (c) {
+      c._c0 = idx(K.kol, c.x0); c._c1 = Math.max(c._c0, idx(K.kol, c.x1) - 1);
+      c._r0 = idx(K.bar, c.y0); c._r1 = Math.max(c._r0, idx(K.bar, c.y1) - 1);
+      if (c.id) ref[c.id] = namaKol(c._c0) + (c._r0 + 1);
+    });
+    gb.sel.forEach(function (c) {
+      var st = GAYA_GB[c.g] || 0, sa = st ? ' s="' + st + '"' : '';
+      for (var rr = c._r0; rr <= c._r1; rr++) for (var cc = c._c0; cc <= c._c1; cc++) {
+        var r0 = namaKol(cc) + (rr + 1), v = rr === c._r0 && cc === c._c0 ? c.v : null, xml;
+        if (v !== null && c.f) {
+          var f = String(c.f).replace(/\{(\w+)\}/g, function (m, k) { return ref[k] || '0'; });
+          xml = '<c r="' + r0 + '"' + sa + '><f>' + x(f) + '</f>' + (typeof v === 'number' && isFinite(v) ? '<v>' + v + '</v>' : '') + '</c>';
+        } else if (v === null || v === undefined || v === '') xml = st ? '<c r="' + r0 + '"' + sa + '/>' : '';
+        else if (typeof v === 'number' && isFinite(v)) xml = '<c r="' + r0 + '"' + sa + '><v>' + v + '</v></c>';
+        else xml = '<c r="' + r0 + '"' + sa + ' t="inlineStr"><is><t xml:space="preserve">' + x(v) + '</t></is></c>';
+        if (xml) (isi[rr] = isi[rr] || {})[cc] = xml;
+      }
+      if (c._c1 > c._c0 || c._r1 > c._r0) gabung.push(namaKol(c._c0) + (c._r0 + 1) + ':' + namaKol(c._c1) + (c._r1 + 1));
+    });
+    var rows = '';
+    for (var r = 0; r < baris; r++) {
+      var h = K.bar[r + 1] - K.bar[r], sel2 = isi[r] || {};
+      rows += '<row r="' + (r + 1) + '" ht="' + (h * 0.75) + '" customHeight="1">' + Object.keys(sel2).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return sel2[k]; }).join('') + '</row>';
+    }
+    var cols = '';
+    for (var c2 = 0; c2 < kolom; c2++) cols += '<col min="' + (c2 + 1) + '" max="' + (c2 + 1) + '" width="' + ((K.kol[c2 + 1] - K.kol[c2]) / 7).toFixed(6) + '" customWidth="1"/>';
     return { xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="' + NS_R + '"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:' + namaKol(kolom - 1) + baris + '"/>' +
       '<sheetViews><sheetView showGridLines="0" zoomScale="80" zoomScaleNormal="80" workbookViewId="0"' + (n === 0 ? ' tabSelected="1"' : '') + '/></sheetViews><sheetFormatPr defaultRowHeight="15" customHeight="1"/>' +
-      '<cols><col min="1" max="' + kolom + '" width="9.140625" customWidth="1"/></cols><sheetData><row r="' + baris + '" ht="15" customHeight="1"><c r="' + namaKol(kolom - 1) + baris + '" t="inlineStr"><is><t></t></is></c></row></sheetData>' +
+      '<cols>' + cols + '</cols><sheetData>' + rows + '</sheetData>' +
+      (gabung.length ? '<mergeCells count="' + gabung.length + '">' + gabung.map(function (g) { return '<mergeCell ref="' + g + '"/>'; }).join('') + '</mergeCells>' : '') +
       '<pageMargins left="0.2" right="0.2" top="0.2" bottom="0.2" header="0" footer="0"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>',
       area: '$A$1:$' + namaKol(kolom - 1) + '$' + baris };
   }
@@ -258,7 +336,7 @@ var ExcelLembar = (function () {
     return Promise.all([].concat(daftarSvg).map(dariSvg)).then(function (gambar) {
       var f = [], sheets = [], ct = [], nm = [];
       gambar.forEach(function (gb, i) {
-        var n = i + 1, sg = sheetGambar(i);
+        var n = i + 1, sg = sheetGambar(i, gb);
         sheets.push({ nama: gambar.length > 1 ? 'Gambar ' + n : 'Gambar', xml: sg.xml, gambar: n, area: sg.area });
         f.push({ nama: 'xl/drawings/drawing' + n + '.xml', data: gb.xml() });
         ct.push('<Override PartName="/xl/drawings/drawing' + n + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>');
@@ -284,15 +362,11 @@ var ExcelLembar = (function () {
       f.push({ nama: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>' });
       f.push({ nama: 'docProps/core.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>' + x('As-Built Drawing ' + ((o.doc && o.doc.lokasi && o.doc.lokasi.nama) || '')) + '</dc:title><dc:creator>Survei Lisdes UP2K Jateng</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">' + new Date().toISOString().replace(/\.\d+Z$/, 'Z') + '</dcterms:created></cp:coreProperties>' });
       f.push({ nama: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="' + NS_R + '"><bookViews><workbookView activeTab="0"/></bookViews><sheets>' +
-        sheets.map(function (s, i) { return '<sheet name="' + x(s.nama) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets>' + (nm.length ? '<definedNames>' + nm.join('') + '</definedNames>' : '') + '</workbook>' });
+        sheets.map(function (s, i) { return '<sheet name="' + x(s.nama) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets>' + (nm.length ? '<definedNames>' + nm.join('') + '</definedNames>' : '') + '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>' });
       f.push({ nama: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
         '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' });
-      f.push({ nama: 'xl/styles.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>' +
-        '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill></fills>' +
-        '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-        '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>' +
-        '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' });
+      f.push({ nama: 'xl/styles.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + GAYA_GAMBAR + '</styleSheet>' });
       return zip(f);
     });
   }

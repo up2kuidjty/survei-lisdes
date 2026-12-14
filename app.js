@@ -1316,13 +1316,22 @@
       daftarSvg.forEach(function (sv) { var k = el('div', { class: 'lembar' + (S.zoomLembar ? ' zoom' : '') }); k.innerHTML = sv; wadah.appendChild(k); });
       lencana.textContent = daftarSvg.length + ' lembar';
     }
-    var tAwal = tiangAktif().filter(function (t) { return (t.foto || []).length; })[0] || tiangAktif()[0];
-    gambarLembar(tAwal ? { no: tAwal.no, lat: tAwal.lat, lon: tAwal.lon, akurasi: tAwal.akurasi } : null);
-    if (tAwal && (tAwal.foto || []).length) fotoKecil(tAwal.foto[0]).then(function (fx) {
-      if (!fx) return;
-      gambarLembar({ no: tAwal.no, dataUrl: fx.dataUrl, lat: fx.meta.lat || tAwal.lat, lon: fx.meta.lon || tAwal.lon,
-        akurasi: fx.meta.akurasi || tAwal.akurasi, waktu: [fx.meta.tanggal, fx.meta.jam].filter(Boolean).join(' ').replace(/^\w+, /, '') });
-    });
+    var tAwal = tiangAwalJaringan();
+    var dasarAwal = tAwal ? { id: tAwal.id, no: tAwal.no, lat: tAwal.lat, lon: tAwal.lon, akurasi: tAwal.akurasi, memuat: (tAwal.foto || []).length > 0 } : null;
+    gambarLembar(dasarAwal);
+    if (tAwal && (tAwal.foto || []).length) {
+      // coba foto terbaru dulu; bila belum bisa dibuka, pakai foto lain dari tiang yang sama
+      var urut = tAwal.foto.slice().reverse();
+      (function coba(i) {
+        if (i >= urut.length) { gambarLembar(Object.assign({}, dasarAwal, { memuat: false, belumUnggah: true })); return; }
+        fotoKecil(urut[i]).then(function (fx) {
+          if (!fx) return coba(i + 1);
+          var m = fx.meta || {}, wkt = [m.tanggal, m.jam].filter(Boolean).join(' ').replace(/^\w+, /, '');
+          if (!wkt && m.waktu_iso) { var dt = new Date(m.waktu_iso); if (!isNaN(dt)) wkt = dt.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+          gambarLembar(Object.assign({}, dasarAwal, { memuat: false, dataUrl: fx.dataUrl, lat: m.lat || tAwal.lat, lon: m.lon || tAwal.lon, akurasi: m.akurasi || tAwal.akurasi, waktu: wkt }));
+        });
+      })(0);
+    }
     var nama0 = (d.lokasi.nama || 'lokasi').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_');
     box.appendChild(el('div', { class: 'lembar-kepala' }, [
       el('h3', {}, ['Lembar gambar ', lencana]),
@@ -1439,8 +1448,24 @@
     bukaSheet(f);
   }
   /* foto diperkecil menjadi data URL agar bisa disisipkan ke lembar SVG dan ikut ke PNG/PDF */
+  /** Tiang awal jaringan: yang ditandai AWAL, lalu tiang tanpa gawang masuk, lalu nomor terkecil. */
+  function tiangAwalJaringan() {
+    var ts = tiangAktif().slice().sort(function (a, b) { return String(a.no).localeCompare(String(b.no), 'id', { numeric: true }); });
+    var masuk = {}; (S.doc.gawang || []).forEach(function (g) { if (!g.dihapus) masuk[g.ke] = 1; });
+    return ts.filter(function (t) { return t.posisi === 'AWAL'; })[0] || ts.filter(function (t) { return !masuk[t.id]; })[0] || ts[0] || null;
+  }
+  // foto yang diambil di perangkat lain hanya ada di Drive: unduh sekali lalu simpan di perangkat ini
+  function fotoDariServer(fid, x) {
+    if (!navigator.onLine || !Sync.sesi() || Sync.modeDemo()) return Promise.resolve(x || null);
+    return Sync.api('ambilFoto', { id: fid }).then(function (r) {
+      var bin = atob(r.data), buf = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      var rec = Object.assign({}, x || {}, { id: fid, blob: new Blob([buf], { type: r.mime || 'image/jpeg' }), meta: Object.assign({}, r.meta || {}, (x && x.meta) || {}), dariServer: true });
+      return DB.put('foto', fid, rec).then(function () { return rec; });
+    }, function () { return x || null; });
+  }
   function fotoKecil(fid) {
-    return DB.get('foto', fid).then(function (x) {
+    return DB.get('foto', fid).then(function (x) { return x && x.blob ? x : fotoDariServer(fid, x); }).then(function (x) {
       if (!x || !x.blob) return null;
       return new Promise(function (ok) {
         var img = new Image(), url = URL.createObjectURL(x.blob);
