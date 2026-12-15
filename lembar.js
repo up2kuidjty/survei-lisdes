@@ -6,7 +6,8 @@
 var Lembar = (function () {
   'use strict';
   var W = 1400, H = 990;               // rasio A4 landscape (297 x 210)
-  var PETA = { x: 12, y: 78, w: 948, h: 790 };
+  var PETA = { x: 12, y: 80, w: 948, h: 806 };
+  var BAWAH = { y: 892, h: 90 }; // pita bawah: keterangan kode + blok paraf (format ABD Kaliori)
   var KANAN = { x: 972, w: 416 };
   var MERAH = '#e4002b';
 
@@ -397,6 +398,7 @@ var Lembar = (function () {
   }
   /* ---------- tabel sel: digambar sebagai SVG dan dibawa apa adanya ke Excel sebagai sel ----------
    * sel: { x0, x1, y0, y1 (relatif KANAN.x untuk x), v: isi, g: gaya, id?: nama sel, f?: rumus dgn {id} } */
+  var NAVY = '#203864';
   var GAYA_SEL = {
     judul: { size: 10, bold: true },
     kp: { size: 9.5, bold: true, fill: MERAH, al: 'c', bingkai: '#ff5a5a' },
@@ -404,21 +406,31 @@ var Lembar = (function () {
     cat: { size: 8.5, italic: true, fill: '#5b6b78' },
     tl: { size: 9 }, tlb: { size: 9, bold: true }, te: { size: 9, al: 'c' },
     tv: { size: 9, al: 'r', angka: 2 }, tvb: { size: 9, bold: true, al: 'r', angka: 2 }, tu: { size: 9 }, tub: { size: 9, bold: true },
-    tk: { size: 9, al: 'r', angka: 3 }, tku: { size: 9 }
+    tk: { size: 9, al: 'r', angka: 3 }, tku: { size: 9 },
+    // pita bawah dan blok judul
+    nav: { size: 9, bold: true, fill: '#fff', latar: NAVY, bingkai: NAVY }, navc: { size: 9, bold: true, fill: '#fff', latar: NAVY, bingkai: NAVY, al: 'c' },
+    navj: { size: 12, bold: true, fill: '#fff', latar: NAVY, bingkai: NAVY, al: 'c' },
+    kh: { size: 8.5, bold: true, al: 'c', bingkai: '#9fb0c0' }, gk: { size: 8, al: 'c', bingkai: '#c9d3da' }, gu: { size: 8, bingkai: '#c9d3da' },
+    lbl: { size: 9, bold: true, al: 'c', latar: '#dce6f1', bingkai: '#13202b' }, nm: { size: 8.5, al: 'c', bingkai: '#13202b' }, kos: { size: 8.5, al: 'c', bingkai: '#13202b' },
+    jl: { size: 8, bold: true, bingkai: '#13202b' }, jv: { size: 8, al: 'c', bingkai: '#13202b' },
+    jp: { size: 9, bold: true, al: 'c' }, jpt: { size: 9, bold: true, al: 'c' }
   };
   function tampilSel(c) {
     var g = GAYA_SEL[c.g] || {}, v = c.v;
     if (typeof v === 'number') v = g.angka === 3 ? v.toLocaleString('id-ID', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : v.toLocaleString('id-ID', { maximumFractionDigits: 2 });
     return v === null || v === undefined ? '' : String(v);
   }
-  function tabelSel(nama, sel) {
-    var x = KANAN.x, out = '';
+  function tabelSel(nama, sel, dx) {
+    var x = dx === undefined ? KANAN.x : dx, out = '';
     sel.forEach(function (c) {
       var g = GAYA_SEL[c.g] || {}, x0 = x + c.x0, x1 = x + c.x1, teks = tampilSel(c);
-      if (g.bingkai) out += r(x0, c.y0, x1 - x0, c.y1 - c.y0, { fill: '#fff', stroke: g.bingkai, sw: g.bold ? 0.6 : 0.4 });
+      if (g.bingkai || g.latar) out += r(x0, c.y0, x1 - x0, c.y1 - c.y0, { fill: g.latar || '#fff', stroke: g.bingkai || 'none', sw: g.bold ? 0.6 : 0.4 });
       if (!teks) return;
-      var tx = g.al === 'c' ? (x0 + x1) / 2 : (g.al === 'r' ? x1 - 3 : x0 + 3), ty = c.y0 + (c.y1 - c.y0) * 0.5 + g.size * 0.35;
-      out += t(tx, ty, c.lebarTeks ? potong(teks, c.lebarTeks) : teks, { size: g.size, bold: g.bold, italic: g.italic, fill: g.fill, anchor: g.al === 'c' ? 'middle' : (g.al === 'r' ? 'end' : null) });
+      var tx = g.al === 'c' ? (x0 + x1) / 2 : (g.al === 'r' ? x1 - 3 : x0 + 3), baris = teks.split('\n'), lh = g.size * 1.15;
+      var ty0 = c.y0 + (c.y1 - c.y0) / 2 - (baris.length - 1) * lh / 2 + g.size * 0.35;
+      baris.forEach(function (b, i) {
+        out += t(tx, ty0 + i * lh, c.lebarTeks ? potong(b, c.lebarTeks) : b, { size: g.size, bold: g.bold, italic: g.italic, fill: g.fill, anchor: g.al === 'c' ? 'middle' : (g.al === 'r' ? 'end' : null) });
+      });
     });
     var data = sel.map(function (c) { var o = { x0: x + c.x0, x1: x + c.x1, y0: +c.y0.toFixed(2), y1: +c.y1.toFixed(2), v: c.v, g: c.g }; if (c.id) o.id = c.id; if (c.f) o.f = c.f; return o; });
     return '<g data-sel="' + esc(JSON.stringify({ nama: nama, sel: data })) + '">' + out + '</g>';
@@ -463,22 +475,19 @@ var Lembar = (function () {
     rumus('Total Panjang NFA2X-T 3x70+N.70mm2', ref('Panjang NFA2X-T 3x70+N.70mm2'));
     return { svg: tabelSel('keterangan', sel), y: y };
   }
+  var TINGGI_JUDUL = 20 + 3 * 14 + 14 + 28;
   function blokJudul(y, lok, judul) {
-    var x = KANAN.x, w = KANAN.w, out = '<g data-edit="judul" style="cursor:pointer">', h = 14;
-    out += r(x, y, w, 20, { fill: '#2c5aa0', stroke: '#2c5aa0' }) + t(x + w / 2, y + 15, judul, { size: 13, bold: true, anchor: 'middle', fill: '#fff' });
-    y += 22;
+    var h = 14, sel = [];
+    sel.push({ x0: 0, x1: 416, y0: y, y1: y + 20, v: judul, g: 'navj' }); y += 20;
     var kiri = [['DUSUN/DUKUH', lok.dusun || lok.nama], ['DESA', lok.desa], ['ULP', lok.ulp]], kanan = [['KECAMATAN', lok.kecamatan], ['KABUPATEN', lok.kabupaten], ['UP3', lok.up3]];
     for (var i = 0; i < 3; i++) {
-      out += r(x, y, w, h, { stroke: '#13202b', sw: 0.5 });
-      out += t(x + 4, y + 10, kiri[i][0], { size: 8.5, bold: true }) + t(x + 120, y + 10, potong(kiri[i][1], 20), { size: 8.5, anchor: 'middle' });
-      out += t(x + w / 2 + 4, y + 10, kanan[i][0], { size: 8.5, bold: true }) + t(x + w * 0.82, y + 10, potong(kanan[i][1], 18), { size: 8.5, anchor: 'middle' });
+      sel.push({ x0: 0, x1: 84, y0: y, y1: y + h, v: kiri[i][0], g: 'jl' }, { x0: 84, x1: 208, y0: y, y1: y + h, v: kiri[i][1] || '', g: 'jv', lebarTeks: 26 },
+        { x0: 208, x1: 292, y0: y, y1: y + h, v: kanan[i][0], g: 'jl' }, { x0: 292, x1: 416, y0: y, y1: y + h, v: kanan[i][1] || '', g: 'jv', lebarTeks: 26 });
       y += h;
     }
-    out += l(x + w / 2, y - 3 * h, x + w / 2, y, { sw: 0.5 });
-    out += t(x + w / 2, y + 12, 'Perihal :', { size: 9, bold: true, anchor: 'middle' });
-    out += t(x + w / 2, y + 27, potong(lok.perihal || ('Pekerjaan Pembangunan Listrik Perdesaan Dusun ' + (lok.dusun || '')), 70), { size: 9, bold: true, anchor: 'middle' });
-    out += '<rect x="' + x + '" y="' + (y - 3 * h - 22) + '" width="' + w + '" height="' + (3 * h + 58) + '" fill="transparent"/>';
-    return { svg: out + '</g>', y: y + 36 };
+    sel.push({ x0: 0, x1: 416, y0: y, y1: y + 14, v: 'Perihal :', g: 'jp' }); y += 14;
+    sel.push({ x0: 0, x1: 416, y0: y, y1: y + 28, v: lok.perihal || ('Pekerjaan Pembangunan Listrik Perdesaan Dusun ' + (lok.dusun || lok.nama || '')), g: 'jpt', lebarTeks: 80 }); y += 28;
+    return { svg: '<g data-edit="judul" style="cursor:pointer">' + tabelSel('judul', sel) + '</g>', y: y };
   }
   var PARAF_BAKU = { digambar: 'TL. konc. Lisdes', diperiksa: 'TL. konc. Lisdes', disetujui: 'Manager UP2K' };
   function tglIndo(v) {
@@ -486,38 +495,37 @@ var Lembar = (function () {
     var m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m ? m[3] + '/' + m[2] + '/' + m[1] : String(v);
   }
-  function blokParaf(y, noGambar, paraf) {
-    var x = KANAN.x, w = KANAN.w, out = '<g data-edit="paraf" style="cursor:pointer">', h = 26;
+  /* blok paraf di pita bawah kanan: No. Gambar | paraf | tanggal, lalu Digambar / Diperiksa / Disetujui */
+  function blokParaf(noGambar, paraf) {
+    var y = BAWAH.y, hh = 15, h = (BAWAH.h - hh) / 3, sel = [];
     paraf = paraf || {};
-    out += r(x, y, w, 14, { fill: '#dce6f1', stroke: '#13202b', sw: 0.5 }) + t(x + w * 0.38, y + 10.5, 'No. Gambar :  ' + noGambar, { size: 9, bold: true, anchor: 'middle' }) +
-      t(x + w * 0.72, y + 10.5, 'paraf', { size: 9, anchor: 'middle' }) + t(x + w * 0.9, y + 10.5, 'tanggal', { size: 9, anchor: 'middle' });
-    y += 14;
+    sel.push({ x0: 0, x1: 236, y0: y, y1: y + hh, v: 'No. Gambar : ' + noGambar, g: 'navc' }, { x0: 236, x1: 334, y0: y, y1: y + hh, v: 'paraf', g: 'navc' }, { x0: 334, x1: 416, y0: y, y1: y + hh, v: 'tanggal', g: 'navc' });
+    y += hh;
     [['digambar', 'Digambar'], ['diperiksa', 'Diperiksa'], ['disetujui', 'Disetujui']].forEach(function (p) {
       var d = paraf[p[0]] || {}, jab = d.jabatan || PARAF_BAKU[p[0]], nama = d.nama || '';
-      out += r(x, y, w, h, { fill: '#fff', stroke: '#13202b', sw: 0.5 }) + t(x + w * 0.13, y + 17, p[1], { size: 9.5, bold: true, anchor: 'middle' });
-      if (nama) out += t(x + w * 0.445, y + 11, potong(jab, 30), { size: 8.5, anchor: 'middle' }) + t(x + w * 0.445, y + 22, potong(nama, 30), { size: 9, bold: true, anchor: 'middle' });
-      else out += t(x + w * 0.445, y + 17, potong(jab, 30), { size: 9.5, anchor: 'middle' });
-      out += t(x + w * 0.91, y + 17, tglIndo(d.tanggal), { size: 9, anchor: 'middle' });
+      sel.push({ x0: 0, x1: 92, y0: y, y1: y + h, v: p[1], g: 'lbl' }, { x0: 92, x1: 236, y0: y, y1: y + h, v: nama ? jab + '\n' + nama : jab, g: 'nm', lebarTeks: 34 },
+        { x0: 236, x1: 334, y0: y, y1: y + h, v: '', g: 'kos' }, { x0: 334, x1: 416, y0: y, y1: y + h, v: tglIndo(d.tanggal), g: 'kos' });
       y += h;
     });
-    [0.27, 0.62, 0.82].forEach(function (f) { out += l(x + w * f, y - 3 * h - 14, x + w * f, y, { sw: 0.5 }); });
-    return { svg: out + '</g>', y: y };
+    return '<g data-edit="paraf" style="cursor:pointer">' + tabelSel('paraf', sel) + '</g>';
   }
+  /* keterangan kode di pita bawah kiri: 4 kelompok Kode | Uraian */
   function tabelKode(rk, master) {
-    var x = PETA.x, y = PETA.y + PETA.h + 6, w = PETA.w, h = 11.5, out = '';
-    var urai = {};
+    var x = PETA.x, w = PETA.w, y = BAWAH.y, hh = 15, sel = [], urai = {};
     (master.kode || []).forEach(function (k) { urai[k.k] = k.d || k.g || ''; });
     var kode = rk.daftar.filter(function (it) { return !/^[CS]\d+-\d+/.test(it.k); }).map(function (it) { return it.k.replace(/ \((JTM|JTR)\)$/, ''); })
       .filter(function (k, i, a) { return a.indexOf(k) === i; });
-    out += r(x, y, w, H - y - 8, { stroke: '#13202b', sw: 0.6 }) + t(x + 4, y + 11, 'Keterangan Kode :', { size: 9.5, bold: true });
-    var kol = 4, per = Math.ceil(kode.length / kol) || 1, lebar = w / kol;
-    kode.forEach(function (k, i) {
-      var c = Math.floor(i / per), rr = i % per;
-      if (rr > 7) return;
-      var cx = x + c * lebar, cy = y + 24 + rr * h;
-      out += t(cx + 4, cy, potong(k, 12), { size: 8.5, bold: true }) + t(cx + 64, cy, potong(kalimat(urai[k]), 38), { size: 8.5 });
-    });
-    return out;
+    var kol = 4, per = Math.max(5, Math.ceil(kode.length / kol)), lebar = w / kol, wk = 62, hk = 12, h = (BAWAH.h - hh - hk) / per;
+    sel.push({ x0: 0, x1: w, y0: y, y1: y + hh, v: 'Keterangan Kode Konstruksi :', g: 'nav' }); y += hh;
+    for (var c = 0; c < kol; c++) {
+      var cx = Math.round(c * lebar), cx2 = Math.round((c + 1) * lebar);
+      sel.push({ x0: cx, x1: cx + wk, y0: y, y1: y + hk, v: 'Kode', g: 'kh' }, { x0: cx + wk, x1: cx2, y0: y, y1: y + hk, v: 'Uraian', g: 'kh' });
+      for (var i = 0; i < per; i++) {
+        var k = kode[c * per + i] || '', y0 = y + hk + i * h;
+        sel.push({ x0: cx, x1: cx + wk, y0: y0, y1: y0 + h, v: k, g: 'gk' }, { x0: cx + wk, x1: cx2, y0: y0, y1: y0 + h, v: k ? kalimat(urai[k] || '') : '', g: 'gu', lebarTeks: 42 });
+      }
+    }
+    return tabelSel('kode', sel, x);
   }
 
   /* ---------- pembagian halaman ---------- */
@@ -590,15 +598,18 @@ var Lembar = (function () {
     return rencana.map(function (x, i) {
       var total = rencana.length, out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" font-family="Arial, Helvetica, sans-serif" role="img" aria-label="' + esc(judul + ' ' + (lok.nama || '') + (total > 1 ? ' lembar ' + (i + 1) : '')) + '">';
       out += '<rect width="' + W + '" height="' + H + '" fill="#fff"/>' + r(4, 4, W - 8, H - 8, { stroke: '#13202b', sw: 1.4 });
-      // kop dengan logo PLN
-      var lx = PETA.x + 6;
+      // kop (format ABD Kaliori): logo | nama unit | judul dalam kotak biru
+      var kx = PETA.x, ky = 8, kw = PETA.w, kh = 66, lx = kx + 14;
+      out += r(kx, ky, kw, kh, { stroke: '#13202b', sw: 0.8 });
       if (typeof LOGO_PLN !== 'undefined') {
-        var lh = 60, lw = lh * LOGO_PLN.lebar / LOGO_PLN.tinggi;
-        out += '<image data-logo="1" href="' + LOGO_PLN.url + '" x="' + lx + '" y="11" width="' + lw.toFixed(1) + '" height="' + lh + '"/>';
-        lx += lw + 10;
+        var lh = 40, lw = lh * LOGO_PLN.lebar / LOGO_PLN.tinggi;
+        out += '<image data-logo="1" href="' + LOGO_PLN.url + '" x="' + lx + '" y="' + (ky + (kh - lh) / 2) + '" width="' + lw.toFixed(1) + '" height="' + lh + '"/>';
+        lx += lw + 16;
       }
-      out += t(lx, 38, 'PT. PLN (PERSERO) UP2K PROVINSI JATENG', { size: 20, bold: true, fill: '#1d3f8a' }) + t(lx, 58, 'Unit Pelaksana Proyek Ketenagalistrikan', { size: 11, fill: '#1d3f8a' });
-      out += '<rect x="' + (PETA.x + PETA.w - 300) + '" y="14" width="300" height="52" rx="8" fill="#2c5aa0"/>' + t(PETA.x + PETA.w - 150, 50, judul, { size: 24, bold: true, anchor: 'middle', fill: '#fff' });
+      var kotakX = kx + kw - 14 - 290;
+      out += l(lx, ky + 12, lx, ky + kh - 12, { stroke: '#7f93b5', sw: 1.4 }) + l(kotakX - 16, ky + 12, kotakX - 16, ky + kh - 12, { stroke: '#7f93b5', sw: 1.4 });
+      out += t(lx + 16, ky + 33, 'PT. PLN (PERSERO) UP2K PROVINSI JATENG', { size: 19, bold: true, fill: '#2f5597' }) + t(lx + 16, ky + 50, 'Unit Pelaksana Proyek Ketenagalistrikan', { size: 10.5, bold: true, fill: '#2f5597' });
+      out += '<rect x="' + kotakX + '" y="' + (ky + 9) + '" width="290" height="' + (kh - 18) + '" rx="7" fill="#2f5597"/>' + t(kotakX + 145, ky + kh / 2 + 10, judul, { size: 27, bold: true, anchor: 'middle', fill: '#fff' });
       out += l(KANAN.x - 6, 4, KANAN.x - 6, H - 4, { sw: 1.2 });
       out += x.p.svg;
       // panel kanan
@@ -608,13 +619,12 @@ var Lembar = (function () {
       var a = legenda(y); out += a.svg; y = a.y + 6;
       var b = bongkarPasang(y, rk, baris); out += b.svg; y = b.y + 6;
       var c = keterangan(y, kt); out += c.svg; y = c.y + 4;
-      var yParaf = H - 8 - 14 - 78;
-      var d = blokJudul(Math.max(y, yParaf - 106), lok, judul); out += d.svg; // blok judul menempel di atas blok paraf
+      var d = blokJudul(Math.max(y, BAWAH.y - 6 - TINGGI_JUDUL), lok, judul); out += d.svg; // blok judul menempel di atas pita bawah
       var no = lok.no_gambar || opsi.noGambar || '';
       if (total > 1) no = no && no !== '1/1' ? no + ' (' + (i + 1) + '/' + total + ')' : (i + 1) + '/' + total;
-      out += blokParaf(yParaf, no || '1/1', lok.paraf).svg;
+      out += blokParaf(no || '1/1', lok.paraf);
       out += tabelKode(rk, master);
-      out += t(PETA.x + PETA.w - 6, H - 14, 'Dibuat otomatis dari data survei · ' + new Date().toLocaleDateString('id-ID'), { size: 8, anchor: 'end', fill: '#5b6b78' });
+      out += t(PETA.x + PETA.w - 6, PETA.y + PETA.h - 6, 'Dibuat otomatis dari data survei · ' + new Date().toLocaleDateString('id-ID'), { size: 8, anchor: 'end', fill: '#5b6b78' });
       return out + '</svg>';
     });
   }

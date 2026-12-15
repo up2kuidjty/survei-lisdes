@@ -37,7 +37,7 @@ var ExcelLembar = (function () {
     while (out[out.length - 1] < ujung) {
       var akhir = out[out.length - 1], berikut = i < w.length ? w[i] : ujung;
       if (berikut <= akhir) { i++; continue; }
-      var dalamTabel = w.length && akhir >= w[0] && berikut <= w[w.length - 1]; // di dalam tabel: jangan dipecah
+      var dalamTabel = w.length && akhir >= w[0] && berikut <= w[w.length - 1] && berikut - akhir <= langkah * 4; // di dalam tabel: jangan dipecah
       if (berikut - akhir <= langkah || dalamTabel) { out.push(berikut); i++; continue; }
       var cand = akhir + langkah;
       out.push(berikut - cand < minimal ? Math.round((akhir + berikut) / 2) : cand);
@@ -230,22 +230,39 @@ var ExcelLembar = (function () {
       lebar.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols><sheetData>' + rows + '</sheetData>' +
       '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait"/></worksheet>';
   }
-  function fon(sz, b, i, rgb) { return '<font>' + (b ? '<b/>' : '') + (i ? '<i/>' : '') + '<sz val="' + sz + '"/><color rgb="FF' + rgb + '"/><name val="Arial"/><family val="2"/></font>'; }
-  function xf(font, border, al, fmt) {
-    return '<xf numFmtId="' + (fmt || 0) + '" fontId="' + font + '" fillId="0" borderId="' + (border || 0) + '" xfId="0" applyFont="1"' + (border ? ' applyBorder="1"' : '') + (fmt ? ' applyNumberFormat="1"' : '') +
-      ' applyAlignment="1"><alignment horizontal="' + (al || 'left') + '" vertical="center"' + (al === 'left' || !al ? ' indent="0"' : '') + '/></xf>';
-  }
-  function bingkai(rgb) { var s = '<color rgb="FF' + rgb + '"/>'; return '<border><left style="thin">' + s + '</left><right style="thin">' + s + '</right><top style="thin">' + s + '</top><bottom style="thin">' + s + '</bottom><diagonal/></border>'; }
-  var GAYA_GAMBAR = '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.000"/></numFmts>' +
-    '<fonts count="8"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font>' +
-    fon(7, 0, 0, 'E4002B') + fon(7, 1, 0, 'E4002B') + fon(7, 0, 0, '13202B') + fon(7, 1, 0, '13202B') + fon(7.5, 1, 0, '13202B') + fon(6.5, 0, 1, '5B6B78') + '</fonts>' +
-    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill></fills>' +
-    '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>' + bingkai('FF8A8A') + bingkai('FF5A5A') + '</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="18"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>' +
-    xf(6) + xf(3, 2, 'center') + xf(2, 1) + xf(2, 1) + xf(2, 1, 'right') + xf(7) +
-    xf(4) + xf(5) + xf(4, 0, 'center') + xf(4, 0, 'right') + xf(5, 0, 'right') + xf(4) + xf(5) + xf(4, 0, 'right', 164) + xf(4) +
-    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>';
-  var GAYA_GB = { judul: 3, kp: 4, kn: 5, ks: 6, kq: 7, cat: 8, tl: 9, tlb: 10, te: 11, tv: 12, tvb: 13, tu: 14, tub: 15, tk: 16, tku: 17 };
+  /* gaya sel tabel gambar: nama sama dengan GAYA_SEL di lembar.js */
+  var SPEK_GAYA = {
+    judul: { sz: 7.5, b: 1 },
+    kp: { sz: 7, b: 1, c: 'E4002B', bd: 'FF5A5A', al: 'center' }, kn: { sz: 7, c: 'E4002B', bd: 'FF8A8A' }, ks: { sz: 7, c: 'E4002B', bd: 'FF8A8A' }, kq: { sz: 7, c: 'E4002B', bd: 'FF8A8A', al: 'right' },
+    cat: { sz: 6.5, i: 1, c: '5B6B78' },
+    tl: { sz: 7 }, tlb: { sz: 7, b: 1 }, te: { sz: 7, al: 'center' }, tv: { sz: 7, al: 'right' }, tvb: { sz: 7, b: 1, al: 'right' }, tu: { sz: 7 }, tub: { sz: 7, b: 1 },
+    tk: { sz: 7, al: 'right', fmt: 164 }, tku: { sz: 7 },
+    nav: { sz: 7, b: 1, c: 'FFFFFF', fill: '203864', bd: '203864' }, navc: { sz: 7, b: 1, c: 'FFFFFF', fill: '203864', bd: '203864', al: 'center' },
+    navj: { sz: 9, b: 1, c: 'FFFFFF', fill: '203864', bd: '203864', al: 'center' },
+    kh: { sz: 6.5, b: 1, al: 'center', bd: '9FB0C0' }, gk: { sz: 6, al: 'center', bd: 'C9D3DA' }, gu: { sz: 6, bd: 'C9D3DA' },
+    lbl: { sz: 7, b: 1, al: 'center', fill: 'DCE6F1', bd: '13202B' }, nm: { sz: 6.5, al: 'center', bd: '13202B', wrap: 1 }, kos: { sz: 6.5, al: 'center', bd: '13202B' },
+    jl: { sz: 6, b: 1, bd: '13202B' }, jv: { sz: 6, al: 'center', bd: '13202B' },
+    jp: { sz: 7, b: 1, al: 'center' }, jpt: { sz: 7, b: 1, al: 'center', wrap: 1 }
+  };
+  var GAYA_GB = {}, GAYA_GAMBAR = (function () {
+    var fonts = ['<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>', '<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font>'],
+      fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>', '<fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill>'],
+      borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'],
+      xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>', '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>', '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'];
+    function id(arr, v) { var i = arr.indexOf(v); if (i < 0) { arr.push(v); i = arr.length - 1; } return i; }
+    Object.keys(SPEK_GAYA).forEach(function (k) {
+      var g = SPEK_GAYA[k];
+      var f = id(fonts, '<font>' + (g.b ? '<b/>' : '') + (g.i ? '<i/>' : '') + '<sz val="' + g.sz + '"/><color rgb="FF' + (g.c || '13202B') + '"/><name val="Arial"/><family val="2"/></font>');
+      var fl = g.fill ? id(fills, '<fill><patternFill patternType="solid"><fgColor rgb="FF' + g.fill + '"/><bgColor indexed="64"/></patternFill></fill>') : 0;
+      var c = g.bd ? '<color rgb="FF' + g.bd + '"/>' : '';
+      var bd = g.bd ? id(borders, '<border><left style="thin">' + c + '</left><right style="thin">' + c + '</right><top style="thin">' + c + '</top><bottom style="thin">' + c + '</bottom><diagonal/></border>') : 0;
+      GAYA_GB[k] = id(xfs, '<xf numFmtId="' + (g.fmt || 0) + '" fontId="' + f + '" fillId="' + fl + '" borderId="' + bd + '" xfId="0" applyFont="1"' + (fl ? ' applyFill="1"' : '') + (bd ? ' applyBorder="1"' : '') + (g.fmt ? ' applyNumberFormat="1"' : '') +
+        ' applyAlignment="1"><alignment horizontal="' + (g.al || 'left') + '" vertical="center"' + (g.wrap ? ' wrapText="1"' : '') + '/></xf>');
+    });
+    return '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.000"/></numFmts><fonts count="' + fonts.length + '">' + fonts.join('') + '</fonts><fills count="' + fills.length + '">' + fills.join('') +
+      '</fills><borders count="' + borders.length + '">' + borders.join('') + '</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join('') +
+      '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>';
+  })();
   function sheetGambar(n, gb) {
     var K = gb.kisi || kisiBaku(), kolom = K.kol.length - 1, baris = K.bar.length - 1;
     function idx(batas, v) { var r = Math.round(v), best = 0; for (var i = 0; i < batas.length; i++) if (Math.abs(batas[i] - r) < Math.abs(batas[best] - r)) best = i; return best; }
