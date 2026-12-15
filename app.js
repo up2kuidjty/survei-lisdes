@@ -1359,7 +1359,7 @@
 
     box.appendChild(el('h3', { text: 'Pemeriksaan data' }));
     if (!val.length) box.appendChild(el('p', { class: 'badge ok', text: 'Tidak ada catatan' }));
-    else box.appendChild(el('ul', { class: 'val' }, val.map(function (v) { return el('li', { class: v.lv, text: (v.lv === 'err' ? 'Perlu diperbaiki: ' : 'Periksa: ') + v.msg }); })));
+    else box.appendChild(el('ul', { class: 'val' }, val.map(function (v) { return el('li', { class: v.lv, text: (v.lv === 'err' ? 'Perlu diperbaiki: ' : (v.lv === 'info' ? 'Catatan: ' : 'Periksa: ')) + v.msg }); })));
 
     box.appendChild(el('h3', { text: 'Bongkar Pasang Konstruksi' }));
     var tb = el('tbody'), n = Math.max(rk.kiri.length, rk.kanan.length);

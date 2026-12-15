@@ -76,8 +76,10 @@ var Rules = (function () {
     var jtr = a.filter(function (x) { return JENIS[x.g.jenis] && JENIS[x.g.jenis].jtr; });
     var ub = a.some(function (x) { return x.g.jenis === 'UB1' || x.g.jenis === 'UB3'; });
     var fasa3 = a.some(function (x) { return x.g.jenis === 'JTM3' || x.g.jenis === 'UB3'; });
+    var jtm3 = jtm.filter(function (x) { return x.g.jenis === 'JTM3' || x.g.jenis === 'UB3'; }), jtm1 = jtm.filter(function (x) { return jtm3.indexOf(x) < 0; });
     return {
       jtm: sirkuit(t, jtm), jtr: sirkuit(t, jtr), ub: ub, fasa3: fasa3,
+      jtm3: sirkuit(t, jtm3), jtm1: sirkuit(t, jtm1), jtm3Daftar: jtm3, jtm1Daftar: jtm1,
       grup: jtm.length ? 'JTM' : (jtr.length ? 'JTR' : '-'),
       derajat: a.length
     };
@@ -104,6 +106,29 @@ var Rules = (function () {
     else { k = 'CA6'; w = 'di atas 90°, double dead end'; h = 24; }
     return [k + varian, w, h];
   }
+
+  /* JTM 3 fasa (Buku Saku hal. 35 sampai 65, Standar Konstruksi Jateng & DIY 2008):
+   * CC-1A 0-10, CC2-A 10-25 span panjang, CC2-1 10-30 span panjang, CC3 vertikal 30-60, CC4-1 vertikal 60-90,
+   * CC-7 dead end crossarm, CC8 double dead end. Varian netral di atas: CC-1N, CC-2N, CC2-1N, CC-3VN, CC-8AN, CC-7N. */
+  var PRIMA3 = { 'CC1-A': 1, 'CC2-A': 1, 'CC2-1': 1, CC3: 1, CC7: 1, CC8: 1 };
+  function kodeJTM3(sudut, varian) {
+    if (varian === 'N') {
+      if (sudut <= 5) return ['CC1-N', 'lurus 0 sampai 5°', 36];
+      if (sudut <= 10) return ['CC2-N', 'lurus 0 sampai 10°', 41];
+      if (sudut <= 25) return ['CC2-1N', 'belok 10 sampai 25°', 44];
+      if (sudut <= 60) return ['CC3-VN', 'belok 30 sampai 60°, vertikal', 46];
+      return ['CC8-AN', 'di atas 60°, double dead end', 54];
+    }
+    var k, w, h;
+    if (sudut <= 10) { k = 'CC1-A'; w = 'lurus 0 sampai 10°, crossarm'; h = 37; }
+    else if (sudut <= 25) { k = 'CC2-A'; w = 'belok 10 sampai 25°, double crossarm'; h = 42; }
+    else if (sudut <= 30) { k = 'CC2-1'; w = 'belok 10 sampai 30°, span panjang'; h = 43; }
+    else if (sudut <= 60) { k = 'CC3'; w = 'belok 30 sampai 60°, vertikal'; h = 45; }
+    else if (sudut <= 90) { k = 'CC4-1'; w = 'belok 60 sampai 90°, vertikal'; h = 47; }
+    else { k = 'CC8'; w = 'di atas 90°, double dead end'; h = 52; }
+    return [k + (varian === "'" && PRIMA3[k] ? "'" : ''), w, h];
+  }
+  function ujungJTM3(varian) { return varian === 'N' ? ['CC7-N', 50] : ['CC7' + (varian === "'" ? "'" : ''), 49]; }
 
   /* pilihan konstruksi gardu trafo (Buku Saku hal. 67 sampai 76) */
   var TRAFO = {
@@ -143,7 +168,38 @@ var Rules = (function () {
       add(kt, 1, 'tiang baru');
     }
 
-    if (an.jtm) {
+    if (an.jtm && an.jtm3) {
+      // ---- JTM 3 fasa (dan transisi 3 fasa ke 1 fasa) ----
+      var v3 = an.ub ? "'" : (opsi.netral === 'atas' ? 'N' : '');
+      var j3 = an.jtm3, n1 = an.jtm1 ? an.jtm1.d : 0, u3 = ujungJTM3(v3);
+      if (j3.d === 1 && n1 === 1) {
+        var sT = sudutBelok(t, an.jtm3Daftar[0].lain, an.jtm1Daftar[0].lain);
+        if (sT <= 10) add(pre('CB1-A', besi), 1, 'transisi 3 fasa ke 1 fasa, lurus ' + sT + '°', 61);
+        else {
+          var kT = kodeJTM3(sT, v3);
+          add(pre(kT[0], besi), 1, 'transisi 3 ke 1 fasa, sudut ' + sT + '° (CB-2/CB-3/CB-4 belum ada harga di PRK 2019, dipakai ' + kT[0] + ')', kT[2]);
+          if (sT > 25) butuhSchoor++;
+        }
+      } else if (j3.d === 1) {
+        add(pre(u3[0], besi), 1, baru ? 'ujung JTM 3 fasa, single dead end' : 'tapping 3 fasa dari jaringan eksisting (SM29-3)', u3[1]);
+        if (baru) { butuhSchoor++; ujung = true; }
+        if (n1 >= 2) { var kk1 = kodeJTM(an.jtm1.sudut, v3 === 'N' ? 'N' : (v3 === "'" ? "'" : '')); add(pre(kk1[0], besi), 1, 'JTM 1 fasa lewat, sudut ' + an.jtm1.sudut + '°', kk1[2]); }
+      } else {
+        var k3 = kodeJTM3(j3.sudut, v3);
+        if (t.fco) k3 = [v3 === 'N' ? 'CC8-AN' : 'CC8' + (v3 === "'" ? "'" : ''), 'tarikan diputus untuk FCO', v3 === 'N' ? 54 : 52];
+        add(pre(k3[0], besi), 1, 'JTM 3 fasa, sudut ' + j3.sudut + '° (' + k3[1] + ')', k3[2]);
+        if (j3.sudut > 25 || t.fco) butuhSchoor++;
+        if (j3.d >= 3) { add(pre(u3[0], besi), j3.d - 2, 'percabangan JTM 3 fasa', u3[1]); butuhSchoor += j3.d - 2; }
+      }
+      if (j3.d >= 2 && n1 > 0) {
+        add(pre('CA5-3' + (v3 === "'" ? "'" : ''), besi), n1, 'percabangan 1 fasa dari JTM 3 fasa (SM29-2)', 23);
+        butuhSchoor += n1;
+      }
+      if (t.fco) {
+        add(pre('CM5-3', besi), 1, 'pole band FCO'); add(pre('CM5-9', besi), 3, 'FCO 3 fasa', 140);
+        add(pre('CM5-6', besi), 3, 'arrester 3 fasa', 139); add(pre('CM2-11M', besi), 1, 'grounding FCO', 135);
+      }
+    } else if (an.jtm) {
       var varian = an.ub ? "'" : (opsi.netral === 'atas' ? 'N' : '');
       var j = an.jtm;
       if (j.d === 1 && !baru) {
@@ -336,7 +392,7 @@ var Rules = (function () {
         out.push({ lv: 'err', id: id, msg: nama + ': jenis tiang belum ada di konstruksi' });
       if (Number(t.akurasi) > (K.gps_akurasi_maks || 15))
         out.push({ lv: 'warn', id: id, msg: nama + ': akurasi GPS ' + Math.round(t.akurasi) + ' m melebihi batas ' + (K.gps_akurasi_maks || 15) + ' m' });
-      if (an.jtm && an.jtm.d === 1 && !(t.kons || []).some(function (x) { return /^(C|S)A5|^A6-N|^(C|S)A6/.test(x.k); }) && t.status_aset !== 'EKSISTING')
+      if (an.jtm && an.jtm.d === 1 && !(t.kons || []).some(function (x) { return /^(C|S)A5|^A6-N|^(C|S)A6|^(C|S)C[578]|^(C|S)B/.test(x.k); }) && t.status_aset !== 'EKSISTING')
         out.push({ lv: 'err', id: id, msg: nama + ': ujung JTM tanpa konstruksi dead end' });
       var ks = (t.kons || []).map(function (x) { return x.k; });
       if (ks.some(function (k) { return /^(CE|SE)\d/.test(k); }) && ks.indexOf('F1-2') < 0)
@@ -346,6 +402,23 @@ var Rules = (function () {
       if (Number(t.trafo_kva) > 0 && !ks.some(function (k) { return /M2-11M/.test(k); }))
         out.push({ lv: 'err', id: id, msg: nama + ': trafo tanpa grounding CM2-11M' });
       ks.forEach(function (k) { if (!dikenal[k]) out.push({ lv: 'err', id: id, msg: nama + ': kode ' + k + ' tidak ada di master' }); });
+    });
+    // sambungan rumah (Standar Konstruksi Jateng & DIY, MA 24-2): SLP twisted maks 30 m per bentang,
+    // tiang ke rumah terakhir maks 150 m, 1 tiang maks 5 SLP x 5 pelanggan seri
+    var tiangTR = Object.keys(idx.tiang).map(function (k) { return idx.tiang[k]; }).filter(function (t) { return analisisTiang(t, idx).jtr; });
+    var perTiang = {};
+    (data.rumah || []).forEach(function (r) {
+      if (r.dihapus || !(r.lat && r.lon) || !tiangTR.length) return;
+      var best = null, dm = 1e12;
+      tiangTR.forEach(function (t) { var d = jarak(t, r); if (d < dm) { dm = d; best = t; } });
+      dm = Math.round(dm);
+      perTiang[best.id] = (perTiang[best.id] || 0) + 1;
+      var nm = 'Rumah ' + (r.no || r.nama || r.id);
+      if (dm > (K.sr_maks || 150)) out.push({ lv: 'warn', id: r.id, msg: nm + ': ' + dm + ' m dari tiang JTR terdekat (' + best.no + '), melebihi batas SR ' + (K.sr_maks || 150) + ' m' });
+      else if (dm > (K.slp_maks || 30)) out.push({ lv: 'info', id: r.id, msg: nm + ': ' + dm + ' m dari ' + best.no + ', lebih dari ' + (K.slp_maks || 30) + ' m: perlu SR seri lewat rumah lain atau tiang atap' });
+    });
+    Object.keys(perTiang).forEach(function (id) {
+      if (perTiang[id] > 25) out.push({ lv: 'warn', id: id, msg: idx.tiang[id].no + ': ' + perTiang[id] + ' rumah terdekat, melebihi 5 SLP x 5 pelanggan seri per tiang' });
     });
     (data.gawang || []).forEach(function (g) {
       if (g.dihapus) return;
