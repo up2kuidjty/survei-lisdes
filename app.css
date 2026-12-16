@@ -400,3 +400,42 @@ table{border-collapse:collapse;width:100%}
 .lp-ttd i{font-style:normal;font-size:8.5pt;color:#333;min-height:12px}
 .lp-ttd b{margin-top:auto;text-decoration:underline}
 .lp-kaki{margin-top:12px;border-top:1px solid #ccc;padding-top:4px;font-size:7.5pt;color:#666}
+/* laporan: selfie di samping data lokasi, gambar rencana di halaman mendatar */
+.lp-a{display:flex;gap:10px;align-items:flex-start}
+.lp-a .lp-kv{flex:1}
+.lp-selfie{margin:0;width:46mm;flex:0 0 46mm;border:1px solid #9fb0c0;padding:4px;break-inside:avoid}
+.lp-selfie img{display:block;width:100%;height:auto;max-height:62mm;object-fit:cover}
+.lp-selfie .lp-kosong{height:52mm;display:flex;align-items:center;justify-content:center;text-align:center;background:#f1f4f6;color:#5b6b78;font-size:8pt;padding:6px}
+.lp-selfie figcaption{display:flex;flex-direction:column;font-size:7.5pt;line-height:1.3;margin-top:3px}
+.lp-selfie figcaption b{font-size:8pt;color:#203864}
+.lp-gbr{page:mendatar;break-before:page}
+.lp-gbr h2{margin-top:0}
+.lp-lembar svg{display:block;width:100%;height:auto;max-height:178mm}
+.lp-lembar.lanjut{break-before:page}
+.lp-gbr + h2{break-before:page}
+/* permintaan selfie petugas */
+.selfie-minta{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:8px 4px 4px}
+.selfie-minta h2{margin:4px 0 0;font-size:19px}
+.selfie-minta p{margin:0;color:var(--abu);font-size:14px;max-width:440px}
+.selfie-ikon{width:64px;height:64px;border-radius:50%;background:var(--mint-s);display:flex;align-items:center;justify-content:center}
+.selfie-ikon svg{width:36px;height:36px;fill:var(--t7,#0f5560)}
+.btn-besar{min-height:52px;width:100%;max-width:360px;font-size:16px}
+.selfie-minta .btn.sek{width:100%;max-width:360px}
+.selfie-info{display:flex;gap:12px;align-items:center;background:#f6fbfa;border:1px solid var(--garis);border-radius:12px;padding:10px;margin:4px 0 10px}
+.selfie-info img{width:72px;height:72px;object-fit:cover;border-radius:10px}
+.selfie-info div{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+/* kop laporan: Danantara | pita unit | PLN */
+.lp-kop2{margin-bottom:10px}
+.lp-kop2-atas{display:flex;align-items:center;gap:8px;overflow:hidden}
+.lp-kop2 .lg-dan{height:28px;width:auto;flex:0 0 auto}
+.lp-kop2 .lg-pln{height:26px;width:auto;flex:0 0 auto}
+.lp-garis{display:block;width:1.5px;height:30px;background:#203864;flex:0 0 auto}
+.lp-pita{flex:1;min-width:0;background:#1f3d8f;color:#fff;clip-path:polygon(4% 0,100% 0,96% 100%,0 100%);padding:5px 6%;text-align:center;display:flex;flex-direction:column;line-height:1.2}
+.lp-pita b{font-size:9.5pt;letter-spacing:0;white-space:nowrap}
+.lp-pita span{font-size:8.5pt;font-weight:600;opacity:.95}
+.lp-miring{display:block;width:9px;height:42px;background:#3d8fe0;transform:skewX(-20deg);flex:0 0 auto;margin-left:-6px}
+.lp-miring.b{background:#7cb8f0;margin-left:-4px}
+.lp-kop2-bawah{display:flex;align-items:center;gap:10px;margin-top:6px}
+.lp-kop2-bawah i{flex:1;height:2px;background:#1f3d8f}
+.lp-kop2-bawah span{flex:0 1 auto;background:#cfe3f7;color:#14306e;font-weight:700;font-size:10.5pt;border-radius:10px;padding:4px 26px;text-align:center}
+.lp-alamat{text-align:center;font-size:8pt;color:#333;margin:4px 0 0}
