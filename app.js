@@ -1420,6 +1420,11 @@
       el('label', {}, ['Nomor', no]),
       el('label', {}, ['Status', opsi(el('select', { disabled: dis, onchange: function () { ubah('status_aset', this.value, true); } }), t.status_aset, [['BARU', 'Baru'], ['EKSISTING', 'Eksisting']])])
     ]));
+    if (t.status_aset === 'EKSISTING') {
+      // menentukan konstruksi tapping: JTM eksisting 1 fasa = CA5-2, 3 fasa = CA5-3 (SM29-2)
+      f.appendChild(el('label', {}, ['JTM eksisting di tiang ini', opsi(el('select', { disabled: dis, onchange: function () { ubah('fasa_eksisting', Number(this.value), true); } }),
+        String(Number(t.fasa_eksisting) === 3 ? 3 : 1), [['1', '1 fasa (tapping CA5-2)'], ['3', '3 fasa (tapping CA5-3, SM29-2)']])]));
+    }
     /* ukuran tiang: tinggi (m) dan kekuatan (daN), bisa dikoreksi drafter */
     var mKode = String(t.kode_tiang || '').match(/^[CS](\d+)-(\d+)$/);
     var efektif = ((t.kons || []).filter(function (k) { return /^[CS]\d+-\d+$/.test(k.k); })[0] || {}).k || '';
@@ -2062,7 +2067,7 @@
       f.appendChild(el('label', {}, [x[1], el('input', { value: l[x[0]] || '', disabled: dis, list: x[0] === 'up3' ? 'dlUP3' : null, onchange: function () { var v = this.value.trim(); if (x[0] === 'up3') v = v.toUpperCase(); ubah(x[0], v); if (x[0] === 'dusun') ubah('nama', v); } })]));
     });
     f.appendChild(el('div', { class: 'baris2' }, [
-      el('label', {}, ['Posisi netral JTM', opsi(el('select', { disabled: dis, onchange: function () { ubah('netral', this.value); } }), l.netral, [['tiang', 'Di tiang (CA1, CA2, ...)'], ['atas', 'Di atas (CA1-N, CA-IPN, ...)']])]),
+      el('label', {}, ['Posisi netral JTM', opsi(el('select', { disabled: dis, onchange: function () { ubah('netral', this.value); } }), l.netral, [['tiang', 'Di tiang (CA1, CA2, ...)'], ['atas', 'Di atas (CA1-N, CA1-PN/CA-IPN, ...)']])]),
       el('label', {}, ['Material tiang baru', opsi(el('select', { disabled: dis, onchange: function () { ubah('material_default', this.value); } }), l.material_default, [['BETON', 'Beton'], ['BESI', 'Besi']])])
     ]));
     /* data administrasi untuk Rekap Lokasi (format Data Lokasi UP2K); drafter/admin tetap bisa mengisi saat terkunci */

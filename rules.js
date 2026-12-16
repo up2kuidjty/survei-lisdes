@@ -79,6 +79,7 @@ var Rules = (function () {
     var jtm3 = jtm.filter(function (x) { return x.g.jenis === 'JTM3' || x.g.jenis === 'UB3'; }), jtm1 = jtm.filter(function (x) { return jtm3.indexOf(x) < 0; });
     return {
       jtm: sirkuit(t, jtm), jtr: sirkuit(t, jtr), ub: ub, fasa3: fasa3,
+      jtr3: jtr.some(function (x) { return x.g.jenis === 'JTR3' || x.g.jenis === 'UB3'; }), adaJTR: jtr.length > 0,
       jtm3: sirkuit(t, jtm3), jtm1: sirkuit(t, jtm1), jtm3Daftar: jtm3, jtm1Daftar: jtm1,
       grup: jtm.length ? 'JTM' : (jtr.length ? 'JTR' : '-'),
       derajat: a.length
@@ -91,18 +92,19 @@ var Rules = (function () {
   function kodeJTM(sudut, varian) {
     // varian: '' netral di tiang, "'" tanpa netral (UB), 'N' netral di atas
     if (varian === 'N') {
+      // nama di buku standar: CA1-N, CA-IPN, CA2-N, A3-N, A4-N, A6-N; kode harga PRK: CA1-N, CA1-PN, CA2-N, CA3-N, CA4-N, CA6-N
       if (sudut <= 10) return ['CA1-N', 'lurus 0 sampai 10°', 12];
-      if (sudut <= 20) return ['CA-IPN', 'belok 10 sampai 20°', 13];
+      if (sudut <= 20) return ['CA1-PN', 'belok 10 sampai 20°, buku: CA-IPN', 13];
       if (sudut <= 30) return ['CA2-N', 'belok 20 sampai 30°', 15];
-      if (sudut <= 60) return ['A3-N', 'belok 30 sampai 60°', 17];
-      if (sudut <= 90) return ['A4-N', 'belok 60 sampai 90°', 19];
-      return ['A6-N', 'di atas 90°, double dead end', 25];
+      if (sudut <= 60) return ['CA3-N', 'belok 30 sampai 60°, buku: A3-N', 17];
+      if (sudut <= 90) return ['CA4-N', 'belok 60 sampai 90°, double dead end, buku: A4-N', 19];
+      return ['CA6-N', 'di atas 90°, double dead end, buku: A6-N', 25];
     }
     var k, w, h;
     if (sudut <= 10) { k = 'CA1'; w = 'lurus 0 sampai 10°'; h = 11; }
     else if (sudut <= 25) { k = 'CA2'; w = 'belok 10 sampai 25°'; h = 14; }
     else if (sudut <= 60) { k = 'CA3'; w = 'belok 25 sampai 60°'; h = 16; }
-    else if (sudut <= 90) { k = 'CA4'; w = 'belok 60 sampai 90°'; h = 18; }
+    else if (sudut <= 90) { k = 'CA4'; w = 'belok 60 sampai 90°, double dead end'; h = 18; }
     else { k = 'CA6'; w = 'di atas 90°, double dead end'; h = 24; }
     return [k + varian, w, h];
   }
@@ -116,7 +118,7 @@ var Rules = (function () {
       if (sudut <= 5) return ['CC1-N', 'lurus 0 sampai 5°', 36];
       if (sudut <= 10) return ['CC2-N', 'lurus 0 sampai 10°', 41];
       if (sudut <= 25) return ['CC2-1N', 'belok 10 sampai 25°', 44];
-      if (sudut <= 60) return ['CC3-VN', 'belok 30 sampai 60°, vertikal', 46];
+      if (sudut <= 60) return ['CC3-VN', 'belok 25 sampai 60°, vertikal (buku CC-3VN 30-60°, 25-30° dibulatkan ke atas)', 46];
       return ['CC8-AN', 'di atas 60°, double dead end', 54];
     }
     var k, w, h;
@@ -128,24 +130,33 @@ var Rules = (function () {
     else { k = 'CC8'; w = 'di atas 90°, double dead end'; h = 52; }
     return [k + (varian === "'" && PRIMA3[k] ? "'" : ''), w, h];
   }
+  /* jenis tapping 1 fasa menurut konstruksi utama di tiang itu (catatan gambar CA5-3/CA5-4 dan SM29-2) */
+  function kodeCabang1(utama, prima) {
+    var u = String(utama || '').replace(/^S/, 'C').replace(/'$/, '');
+    var k = /^(CA3|CA3-N|CC3|CC3-VN|CC5-1)$/.test(u) ? 'CA5-4' : (/^(CA1|CA1-N|CA1-PN|CA2|CA2-N)$/.test(u) ? 'CA5-1' : 'CA5-3');
+    return k + (prima ? "'" : '');
+  }
   function ujungJTM3(varian) { return varian === 'N' ? ['CC7-N', 50] : ['CC7' + (varian === "'" ? "'" : ''), 49]; }
 
   /* pilihan konstruksi gardu trafo (Buku Saku hal. 67 sampai 76) */
   var TRAFO = {
-    G105: { nama: 'G105 trafo 1F pada JTM 1F', fasa: 1, hal: 67 },
-    G106: { nama: 'G106 trafo 1F pada JTM 1F dead end', fasa: 1, hal: 69 },
+    G105: { nama: 'G105 trafo 1F pada JTM 1F, ke JTR LVTC', fasa: 1, hal: 68 },
+    G106: { nama: 'G106 trafo 1F pada JTM 1F dead end, ke JTR LVTC', fasa: 1, hal: 70 },
     G107: { nama: 'G107 trafo 1F dengan serandang', fasa: 1, hal: 71 },
     G136: { nama: 'G136 trafo 1F pada JTM 3F', fasa: 1, hal: 72 },
-    'G312-A': { nama: 'G312-A trafo 3F, 1 tiang', fasa: 3, hal: 74 },
+    'G312-A': { nama: 'G312-A trafo 3F, 1 tiang (50 sampai 200 kVA)', fasa: 3, hal: 74 },
     G313: { nama: 'G313 trafo 3F, 2 tiang', fasa: 3, hal: 75 }
   };
   var KVA = { 1: [25, 50], 3: [50, 100, 160, 200] };
   function konstruksiTrafo(t, an) {
     var pilih = t.trafo_kons && TRAFO[t.trafo_kons] ? t.trafo_kons : '';
     var j = an.jtm;
-    if (!pilih) pilih = an.fasa3 ? (Number(t.trafo_kva) > 100 ? 'G313' : 'G312-A') : (j && j.d === 1 ? 'G106' : 'G105');
+    // di JTM 3 fasa: JTR keluar hanya 1 fasa atau kVA 25 = trafo 1 fasa CG-136; selain itu trafo 3 fasa
+    var tr1Di3 = an.fasa3 && ((an.adaJTR && !an.jtr3) || Number(t.trafo_kva) === 25);
+    if (!pilih) pilih = an.fasa3 ? (tr1Di3 ? 'G136' : (Number(t.trafo_kva) > 200 ? 'G313' : 'G312-A')) : (j && j.d === 1 ? 'G106' : 'G105');
     var kva = Number(t.trafo_kva) || 50, kode = pilih;
-    if (pilih === 'G312-A') kode = 'G312-A/' + (kva <= 50 ? 50 : 100);
+    if (TRAFO[pilih].fasa === 1 && KVA[1].indexOf(kva) < 0) kva = 50;
+    if (pilih === 'G312-A') kode = 'G312-A/' + (kva <= 50 ? 50 : (kva <= 100 ? 100 : (kva <= 160 ? 160 : 200)));
     if (pilih === 'G313') kode = 'G313/' + (kva <= 100 ? 100 : (kva <= 160 ? 160 : (kva <= 200 ? 200 : 250)));
     return { pilih: pilih, kode: kode, kva: kva, info: TRAFO[pilih], otomatis: !t.trafo_kons };
   }
@@ -161,7 +172,19 @@ var Rules = (function () {
     }
     var baru = t.status_aset !== 'EKSISTING';
     var trafo = Number(t.trafo_kva) > 0;
-    var butuhSchoor = 0, ujung = false;
+    var butuhSchoor = 0, ujung = false, schoorBelok = 0; // schoor belokan diambil yang terbesar antar sirkuit (UB tidak dihitung dobel)
+    /* paket trafo PRK/buku: G107 sudah memuat FCO; G312-A dan G313 sudah memuat 3 FCO dan 3 LA; semua paket G sudah memuat 3 CCO */
+    var paketTr = trafo ? konstruksiTrafo(t, an).pilih : '';
+    var fcoPaket = /^(G107|G312-A|G313)$/.test(paketTr), laPaket = /^(G312-A|G313)$/.test(paketTr);
+    // keputusan tim 16 Des 2026: schoor untuk belokan di atas 25°, 2 schoor untuk sudut mendekati 90° (60° ke atas)
+    function schoorSudut(sd) { return sd >= 60 ? 2 : (sd > 25 ? 1 : 0); }
+    function pasangFCO(n) {
+      add(pre('CM5-3', besi), 1, 'pole band FCO');
+      if (fcoPaket) out.push({ k: '', q: 0, src: 'INFO', why: 'FCO sudah termasuk paket ' + paketTr + ', tidak dihitung lagi.' });
+      else add(pre('CM5-9', besi), n, n > 1 ? 'FCO 3 fasa (buku M5-9)' : 'FCO (buku M5-9, M3-1A)', 140);
+      if (!laPaket) add(pre('CM5-6', besi), n, n > 1 ? 'arrester 3 fasa (buku M5-6)' : 'arrester (buku M5-6)', 139);
+      add(pre('CM2-11M', besi), 1, 'grounding FCO dan arrester', 135);
+    }
 
     if (baru) {
       var kt = t.kode_tiang || (trafo ? 'C12-350' : (an.jtm ? 'C12-200' : 'C9-200'));
@@ -172,57 +195,54 @@ var Rules = (function () {
       // ---- JTM 3 fasa (dan transisi 3 fasa ke 1 fasa) ----
       var v3 = an.ub ? "'" : (opsi.netral === 'atas' ? 'N' : '');
       var j3 = an.jtm3, n1 = an.jtm1 ? an.jtm1.d : 0, u3 = ujungJTM3(v3);
+      var k3 = null;
       if (j3.d === 1 && n1 === 1) {
         var sT = sudutBelok(t, an.jtm3Daftar[0].lain, an.jtm1Daftar[0].lain);
-        if (sT <= 10) add(pre('CB1-A', besi), 1, 'transisi 3 fasa ke 1 fasa, lurus ' + sT + '°', 61);
-        else {
-          var kT = kodeJTM3(sT, v3);
-          add(pre(kT[0], besi), 1, 'transisi 3 ke 1 fasa, sudut ' + sT + '° (CB-2/CB-3/CB-4 belum ada harga di PRK 2019, dipakai ' + kT[0] + ')', kT[2]);
-          if (sT > 25) butuhSchoor++;
-        }
+        // Standar Konstruksi Jateng: CB-1 0-10°, CB-2 10-30°, CB-3 30-60°, CB-4 double dead end
+        var kB = sT <= 10 ? ['CB1', '0 sampai 10°', 61] : sT <= 30 ? ['CB2', '10 sampai 30°', 62] : sT <= 60 ? ['CB3', '30 sampai 60°', 63] : ['CB4', 'double dead end', 64];
+        add(pre(kB[0], besi), 1, 'transisi 3 fasa ke 1 fasa, sudut ' + sT + '° (' + kB[1] + ')', kB[2]);
+        schoorBelok = Math.max(schoorBelok, schoorSudut(sT));
       } else if (j3.d === 1) {
         add(pre(u3[0], besi), 1, baru ? 'ujung JTM 3 fasa, single dead end' : 'tapping 3 fasa dari jaringan eksisting (SM29-3)', u3[1]);
         if (baru) { butuhSchoor++; ujung = true; }
         if (n1 >= 2) { var kk1 = kodeJTM(an.jtm1.sudut, v3 === 'N' ? 'N' : (v3 === "'" ? "'" : '')); add(pre(kk1[0], besi), 1, 'JTM 1 fasa lewat, sudut ' + an.jtm1.sudut + '°', kk1[2]); }
       } else {
-        var k3 = kodeJTM3(j3.sudut, v3);
+        k3 = kodeJTM3(j3.sudut, v3);
         if (t.fco) k3 = [v3 === 'N' ? 'CC8-AN' : 'CC8' + (v3 === "'" ? "'" : ''), 'tarikan diputus untuk FCO', v3 === 'N' ? 54 : 52];
         add(pre(k3[0], besi), 1, 'JTM 3 fasa, sudut ' + j3.sudut + '° (' + k3[1] + ')', k3[2]);
-        if (j3.sudut > 25 || t.fco) butuhSchoor++;
+        schoorBelok = Math.max(schoorBelok, schoorSudut(j3.sudut));
         if (j3.d >= 3) { add(pre(u3[0], besi), j3.d - 2, 'percabangan JTM 3 fasa', u3[1]); butuhSchoor += j3.d - 2; }
       }
       if (j3.d >= 2 && n1 > 0) {
-        add(pre('CA5-3' + (v3 === "'" ? "'" : ''), besi), n1, 'percabangan 1 fasa dari JTM 3 fasa (SM29-2)', 23);
+        var kc3 = kodeCabang1(k3 && k3[0], v3 === "'");
+        add(pre(kc3, besi), n1, 'percabangan 1 fasa dari JTM 3 fasa (SM29-2, ' + kc3.replace("'", '') + ' dipasang bersama ' + (k3 ? k3[0] : '-') + ')', 23);
         butuhSchoor += n1;
       }
-      if (t.fco) {
-        add(pre('CM5-3', besi), 1, 'pole band FCO'); add(pre('CM5-9', besi), 3, 'FCO 3 fasa', 140);
-        add(pre('CM5-6', besi), 3, 'arrester 3 fasa', 139); add(pre('CM2-11M', besi), 1, 'grounding FCO', 135);
-      }
+      if (t.fco) pasangFCO(3);
     } else if (an.jtm) {
       var varian = an.ub ? "'" : (opsi.netral === 'atas' ? 'N' : '');
       var j = an.jtm;
       if (j.d === 1 && !baru) {
         // tiang eksisting di ujung rute baru = titik sambung (tapping) dari jaringan lama
-        add(pre('CA5-2' + (varian === "'" ? "'" : ''), besi), 1, 'tapping dari jaringan eksisting', 22);
+        // buku: tap 1 fasa dari jaringan 1 fasa CA5-1/CA5-2; dari jaringan 3 fasa CA5-3 (SM29-2)
+        if (Number(t.fasa_eksisting) === 3) add(pre('CA5-3' + (varian === "'" ? "'" : ''), besi), 1, 'tapping 1 fasa dari JTM eksisting 3 fasa (SM29-2)', 23);
+        else add(pre('CA5-2' + (varian === "'" ? "'" : ''), besi), 1, 'tapping dari JTM eksisting 1 fasa', 22);
       } else if (j.d === 1) {
         var k5 = varian === 'N' ? 'CA5-N' : 'CA5' + varian;
         add(pre(k5, besi), 1, 'ujung JTM, single dead end', varian === 'N' ? 21 : 20);
         butuhSchoor++; ujung = true;
       } else {
         var kk = kodeJTM(j.sudut, varian);
-        if (t.fco) kk = [varian === 'N' ? 'A6-N' : 'CA6' + varian, 'tarikan diputus untuk FCO', varian === 'N' ? 25 : 24];
+        if (t.fco) kk = [varian === 'N' ? 'CA6-N' : 'CA6' + varian, 'tarikan diputus untuk FCO', varian === 'N' ? 25 : 24];
         add(pre(kk[0], besi), 1, 'sudut ' + j.sudut + '° (' + kk[1] + ')', kk[2]);
-        if (j.sudut > 25 || t.fco) butuhSchoor++;
+        schoorBelok = Math.max(schoorBelok, schoorSudut(j.sudut));
         if (j.d >= 3) {
-          add(pre('CA5-1' + (varian === "'" ? "'" : ''), besi), j.d - 2, 'percabangan JTM', 22);
+          var kc1 = kodeCabang1(kk[0], varian === "'");
+          add(pre(kc1, besi), j.d - 2, 'percabangan JTM 1 fasa (' + kc1.replace("'", '') + ' dipasang bersama ' + kk[0] + ')', kc1.indexOf('CA5-1') === 0 ? 22 : 23);
           butuhSchoor += j.d - 2;
         }
       }
-      if (t.fco) {
-        add(pre('CM5-3', besi), 1, 'pole band FCO'); add(pre('CM5-9', besi), 1, 'FCO', 140);
-        add(pre('CM5-6', besi), 1, 'arrester', 139); add(pre('CM2-11M', besi), 1, 'grounding FCO', 135);
-      }
+      if (t.fco) pasangFCO(1);
     }
 
     if (trafo) {
@@ -231,7 +251,6 @@ var Rules = (function () {
       if (tr.pilih === 'G313') add(t.kode_tiang || 'C12-350', 1, 'tiang kedua gardu 2 tiang');
       if (tr.info.fasa === 3) add(tr.pilih === 'G313' ? 'M8-A2' : 'M8-A1', 1, 'kabel TR dan PHB-TR gardu, 2 jurusan', tr.pilih === 'G313' ? 86 : 84);
       add(pre('CM2-11M', besi), 1, 'grounding trafo (integrated earthing)', 135);
-      add('CCO 70/70', 3, 'konektor jumper trafo');
       butuhSchoor++;
       if (!an.jtr) out.push({ k: '', q: 0, src: 'INFO', why: 'Trafo belum punya ruas JTR keluar. Tambahkan gawang JTR atau UB dari tiang ini.' });
     }
@@ -243,23 +262,24 @@ var Rules = (function () {
       } else if (r.d === 1 && trafo) {
         add(pre('CJ6-T', besi), 1, 'awal JTR dari trafo (dead end)', 100);
       } else if (r.d === 1) {
-        add(pre('CJ6-T', besi), 1, 'ujung JTR LVTC', 100); add('MJ6-T', 1, 'pelindung ujung kabel', 100);
+        add(pre('CJ6-T', besi), 1, 'ujung JTR LVTC', 100); add('MJ6-T', 1, 'pelindung ujung kabel LVTC', 104);
         butuhSchoor++; ujung = true;
       } else {
         if (r.sudut <= 5) add(pre('CJ5-T', besi), 1, 'JTR lurus ' + r.sudut + '° (0 sampai 5°)', 99);
         else if (r.sudut <= 60) add(pre('CJ7-T', besi), 1, 'JTR belok ' + r.sudut + '° (5 sampai 60°)', 101);
-        else add(pre('CJ6-T', besi), 2, 'JTR belok ' + r.sudut + '°: 2 x dead end (sementara, belum ada di buku saku)', 100);
-        if (r.sudut > 30) butuhSchoor++;
-        if (r.d >= 3) { add(pre('CJ6-T', besi), r.d - 2, 'percabangan JTR', 100); add('MJ6-T', 0, ''); }
+        else add(pre('CJ6-T', besi), 2, 'JTR belok ' + r.sudut + '°: 2 x J6-T dead end (buku standar tidak punya kode LVTC di atas 60°)', 100);
+        schoorBelok = Math.max(schoorBelok, schoorSudut(r.sudut));
+        if (r.d >= 3) { add(pre('CJ6-T', besi), r.d - 2, 'percabangan JTR (dead end J6-T)', 100); butuhSchoor += r.d - 2; }
       }
     }
 
-    if (baru && !trafo && (an.jtm || an.jtr)) add(pre('CM2-12', besi), 1, 'grounding netral ke tiang (aturan sementara: tiap tiang baru)');
+    if (baru && (an.jtm || an.jtr || trafo)) add(pre('CM2-12', besi), trafo && konstruksiTrafo(t, an).pilih === 'G313' ? 2 : 1, 'grounding netral ke tiang (keputusan tim: semua tiang baru)');
     if (ujung && !(t.fco || trafo)) add(pre('CM2-11M', besi), 1, 'grounding ujung jaringan', 135);
 
+    butuhSchoor += schoorBelok;
     var schoor = t.schoor === 'ya' ? Math.max(1, butuhSchoor) : (t.schoor === 'tidak' ? 0 : Math.min(butuhSchoor, 2));
     if (schoor > 0) {
-      add(besi ? 'SE1-2' : 'CE1-2', schoor, 'schoor (ujung, belok tajam, atau cabang)', 107);
+      add(besi ? 'SE1-2' : 'CE1-2', schoor, 'schoor (ujung, cabang, belok di atas 25°; 2 schoor untuk 60° ke atas)', 107);
       add('F1-2', schoor, 'anchor schoor', 115);
       add(pre('CM2-12A', besi), schoor, 'grounding schoor ke tiang');
     }
