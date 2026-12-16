@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0f4752">
+<meta name="theme-color" content="#5a3ff0">
 <title>Survei Lisdes UP2K Jateng</title>
 <meta name="claude:search" content="Prototipe aplikasi survei jaringan listrik perdesaan untuk ponsel dan web: menandai tiang dengan GPS atau peta, membentuk gawang, menyarankan kode konstruksi menurut buku saku, dan merekap Bongkar Pasang serta Keterangan Tambahan as-built. Tampilan dasbor bertema teal dengan sidebar di web dan kartu serta tombol besar di ponsel. Mirip aplikasi survei lapangan atau pencatat aset jaringan.">
 <link rel="manifest" href="manifest.json">
@@ -30,6 +30,7 @@
 <header class="bar">
   <button id="bBack" class="ikon" aria-label="Kembali" hidden>&#8592;</button>
   <div class="judul"><span id="hSub">PLN UP2K Jateng</span><b id="hJudul">Survei Lisdes</b></div>
+  <button id="bInfoLok" class="ikon hp-saja" aria-label="Info lokasi" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg></button>
   <button id="bSync" class="pill" aria-live="polite">Memuat...</button>
 </header>
 
@@ -54,6 +55,16 @@
 </main>
 
 <main id="vHome" class="view" hidden>
+  <section class="hero hp-saja" id="hero" aria-label="Ringkasan survei"></section>
+  <section class="menu-hp hp-saja" aria-label="Menu utama">
+    <h2>Menu survei</h2>
+    <div class="menu-grid">
+      <button data-hm="tambah"><i class="g1"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></i><b>Tambah lokasi</b><span>Survei baru</span></button>
+      <button data-hm="tPeta"><i class="g2"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z"/></svg></i><b>Peta survei</b><span>Plot tiang</span></button>
+      <button data-hm="tRekap"><i class="g3"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H4zm2 2v8h12V6zM8 18h8v2H8zm1-9l2 2 3-3 3 3v2H7v-2z"/></svg></i><b>Gambar rencana</b><span>Pratinjau</span></button>
+      <button data-hm="laporan"><i class="g4"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zM14 3.5V8h4.5zM8.5 12h9v1.6h-9zm0 3.4h9V17h-9zm0 3.4h6v1.6h-6z"/></svg></i><b>Laporan</b><span>Cetak hasil</span></button>
+    </div>
+  </section>
   <section class="sapa" id="sapa"></section>
   <section class="ringkas" id="ringkas" aria-label="Ringkasan"></section>
   <section class="panel-tabel">
@@ -133,6 +144,14 @@
     <button data-t="tPeta" class="on">Peta</button><button data-t="tTiang">Tiang</button><button data-t="tRekap">Gambar ABD</button><button data-t="tInfo">Info</button>
   </nav>
 </main>
+
+<nav id="navHp" class="nav-hp" aria-label="Navigasi utama">
+  <button data-h="home"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg><span>Beranda</span></button>
+  <button data-h="tPeta"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z"/></svg><span>Peta</span></button>
+  <button data-h="tambah" class="fab-hp" aria-label="Tambah lokasi survei"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
+  <button data-h="tRekap"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H4zm2 2v8h12V6zM8 18h8v2H8z"/></svg><span>Gambar</span></button>
+  <button data-h="laporan"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zM14 3.5V8h4.5zM8.5 12h9v1.6h-9zm0 3.4h9V17h-9z"/></svg><span>Laporan</span></button>
+</nav>
 
 <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true"><div class="sheet-isi" id="sheetIsi"></div></div>
 <div id="toast" class="toast" role="status" hidden></div>
