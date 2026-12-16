@@ -2,11 +2,13 @@
  * sw.js — service worker: cangkang aplikasi tersedia tanpa sinyal, ubin peta yang pernah dilihat disimpan.
  * Ubah VERSI setiap kali berkas aplikasi diperbarui agar perangkat mengambil versi baru.
  */
-var VERSI = 'lisdes-proto1-v28';
+var VERSI = 'lisdes-proto1-v29';
 var CANGKANG = ['./', 'index.html', 'app.css', 'app.js', 'rules.js', 'lembar.js', 'latar.js', 'logo-pln.js', 'logo-danantara.js', 'xlsx-lembar.js', 'db.js', 'sync.js', 'config.js', 'master.js', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png',
-  'vendor/qrcode/qrcode.js', 'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js'];
-var UBIN = 'lisdes-ubin', MAKS_UBIN = 3000;
+  'vendor/qrcode/qrcode.js', 'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js',
+  'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png', 'vendor/leaflet/images/marker-icon.png', 'vendor/leaflet/images/marker-icon-2x.png', 'vendor/leaflet/images/marker-shadow.png'];
+var UBIN = 'lisdes-ubin', MAKS_UBIN = 12000; // ± 150 MB ubin peta (jalan + satelit) untuk beberapa lokasi survei
+var TUNGGU_JARINGAN = 3000; // sinyal lemah: setelah 3 detik pakai salinan tersimpan, versi baru disimpan di belakang
 
 self.addEventListener('install', function (e) {
   // cache: 'reload' supaya tidak mengambil salinan lama dari cache HTTP browser (GitHub Pages menyimpan 10 menit)
@@ -32,18 +34,32 @@ self.addEventListener('fetch', function (e) {
       return c.match(req).then(function (hit) {
         // ubin lama yang tersimpan tanpa izin CORS tidak bisa dipakai menyusun peta dasar: ambil ulang
         if (hit && !(hit.type === 'opaque' && req.mode === 'cors')) return hit;
-        return fetch(req).then(function (r) { if (r.ok || r.type === 'opaque') { c.put(req, r.clone()); rapikan(); } return r; }).catch(function (e) { if (hit) return hit; throw e; });
+        var ambil = fetch(req).then(function (r) { if (r.ok || r.type === 'opaque') { c.put(req, r.clone()); rapikan(); } return r; });
+        // sinyal lemah: jangan biarkan ubin menggantung lebih dari 8 detik
+        var batas = new Promise(function (_, tolak) { setTimeout(function () { tolak(new Error('waktu habis')); }, 8000); });
+        return Promise.race([ambil, batas]).catch(function (e) { if (hit) return hit; throw e; });
       });
     }));
     return;
   }
-  // berkas aplikasi: jaringan dulu (selalu versi terbaru), cache hanya saat tidak ada sinyal
+  // berkas aplikasi: jaringan dulu (versi terbaru) tetapi paling lama 3 detik; tanpa sinyal langsung dari cache
   var asal = new URL(req.url).origin === location.origin;
   if (asal) {
-    e.respondWith(fetch(req, { cache: 'no-cache' }).then(function (r) {
-      if (r.ok) { var salin = r.clone(); caches.open(VERSI).then(function (c) { c.put(req, salin); }); }
-      return r;
-    }).catch(function () { return caches.match(req, { ignoreSearch: true }).then(function (hit) { return hit || caches.match('index.html'); }); }));
+    e.respondWith(new Promise(function (ok) {
+      var selesai = false;
+      function dariCache() {
+        return caches.match(req, { ignoreSearch: true }).then(function (hit) { return hit || (req.mode === 'navigate' ? caches.match('index.html') : null); });
+      }
+      var jar = fetch(req, { cache: 'no-cache' }).then(function (r) {
+        if (r.ok) { var salin = r.clone(); caches.open(VERSI).then(function (c) { c.put(req, salin); }); }
+        return r;
+      });
+      var tm = setTimeout(function () { dariCache().then(function (hit) { if (hit && !selesai) { selesai = true; ok(hit); } }); }, TUNGGU_JARINGAN);
+      jar.then(function (r) { if (!selesai) { selesai = true; clearTimeout(tm); ok(r); } }, function () {
+        clearTimeout(tm);
+        dariCache().then(function (hit) { if (!selesai) { selesai = true; ok(hit || new Response('Luring', { status: 503, statusText: 'Luring' })); } });
+      });
+    }));
     return;
   }
   e.respondWith(caches.match(req).then(function (hit) { return hit || fetch(req); }));

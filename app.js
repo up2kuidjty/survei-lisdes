@@ -143,6 +143,7 @@
     b.classList.remove('warn');
     if (s.demo) { b.textContent = 'Mode demo'; return; }
     if (!s.online) { b.textContent = 'Luring' + (s.menunggu ? ' · ' + s.menunggu + ' antre' : ''); b.classList.add('warn'); return; }
+    if (s.kedaluwarsa) { b.textContent = 'Login ulang' + (s.menunggu ? ' · ' + s.menunggu + ' antre' : ''); b.classList.add('warn'); return; }
     if (s.sedang) { b.textContent = 'Mengirim...'; return; }
     if (s.error) { b.textContent = 'Gagal kirim'; b.classList.add('warn'); return; }
     b.textContent = s.menunggu ? s.menunggu + ' menunggu' : 'Tersinkron';
@@ -152,6 +153,12 @@
   $('bSync').addEventListener('click', function () {
     var s = Sync.status();
     if (s.demo) { toast('Mode demo: data hanya tersimpan di perangkat ini.'); return; }
+    if (s.kedaluwarsa) {
+      if (!s.online) { toast('Masa login habis, tetapi Anda tetap bisa bekerja. Data dikirim setelah login ulang saat ada sinyal.'); return; }
+      tanya('Masa login sudah habis. Login ulang dengan akun Google untuk mengirim data. Data di perangkat ini tidak hilang.', 'Login ulang').then(function (ok) { if (ok) halamanLogin(); });
+      return;
+    }
+    if (!s.online) { toast('Tidak ada sinyal. ' + (s.menunggu ? s.menunggu + ' data tersimpan aman dan dikirim otomatis saat sinyal kembali.' : 'Semua data tersimpan di perangkat.')); return; }
     if (s.error) toast('Kesalahan terakhir: ' + s.error);
     Sync.kirim();
   });
@@ -159,7 +166,16 @@
   /* ---------- login ---------- */
   function halamanLogin() {
     show('vLogin'); $('hJudul').textContent = CONFIG.APP_NAME; $('hSub').textContent = 'PLN UP2K Jateng';
-    Sync.pasangTombolGoogle($('gBtn'), function () { beranda(); }, function (e) { toast('Login gagal: ' + e.message); });
+    Sync.pasangTombolGoogle($('gBtn'), function () { beranda(); Sync.kirim(); }, function (e) { toast('Login gagal: ' + e.message); });
+    var lama = Sync.sesi && Sync.sesi();
+    if (lama && lama.kedaluwarsa) {
+      // sudah pernah login: boleh lanjut bekerja tanpa sinyal, login ulang hanya untuk mengirim data
+      var lanjut = $('bLanjutLuring') || el('button', { id: 'bLanjutLuring', class: 'btn besar', type: 'button' });
+      lanjut.textContent = 'Lanjut kerja tanpa login (' + (lama.nama || lama.email) + ')';
+      lanjut.onclick = function () { beranda(); };
+      if (!lanjut.parentNode) $('gBtn').parentNode.insertBefore(lanjut, $('gBtn').nextSibling);
+    }
+    if (!navigator.onLine) toast(lama ? 'Tidak ada sinyal. Login ulang perlu internet; Anda tetap bisa lanjut bekerja.' : 'Tidak ada sinyal. Login pertama kali perlu internet sekali, setelah itu aplikasi bisa dipakai tanpa sinyal.');
   }
   $('bDemo').addEventListener('click', function () { Sync.loginDemo().then(beranda); });
 
@@ -175,8 +191,10 @@
         baris.push(r); peta[r.lokasi_id] = r;
       });
       var hasil = { baris: baris, lokal: lokal, server: false };
-      if (Sync.modeDemo() || !navigator.onLine || !Sync.sesi()) return hasil;
-      return Sync.api('rekapLokasi', {}).then(function (sv) {
+      if (Sync.modeDemo() || !navigator.onLine || !Sync.sesi() || Sync.sesi().kedaluwarsa) return hasil;
+      // sinyal lemah: tampilkan data perangkat dulu (maks. 5 detik menunggu), data server menyusul
+      var terlambat = false;
+      var dariServer = Sync.api('rekapLokasi', {}).then(function (sv) {
         hasil.server = true;
         (sv || []).forEach(function (x) {
           var l = peta[x.lokasi_id];
@@ -185,7 +203,8 @@
           if (Rules.waktu(x.updated_at) > Rules.waktu(l.updated_at)) { Object.keys(x).forEach(function (k) { l[k] = x[k]; }); l._lokal = true; }
         });
         return hasil;
-      }, function () { // server versi lama tanpa rekapLokasi: pakai daftar ringkas
+      }, function (e) { // server versi lama tanpa rekapLokasi: pakai daftar ringkas
+        if (!e || !e.code) return hasil; // jaringan putus/lemah: jangan menunggu permintaan kedua
         return Sync.ambilDaftar().then(function (list) {
           hasil.server = true;
           (list || []).forEach(function (x) {
@@ -195,9 +214,17 @@
           return hasil;
         }).catch(function () { return hasil; });
       });
+      dariServer.then(function (h) {
+        if (!terlambat || !h.server) return;
+        S.baris = h.baris; // data server datang setelah tampilan awal: segarkan tampilan yang sedang terbuka
+        if (!$('vHome').hidden) { ringkasan(h.baris); tabelLokasi(); heroHp(h.baris); }
+        else if (!$('vLaporan').hidden) isiLaporan();
+      });
+      return Promise.race([dariServer, new Promise(function (ok) { setTimeout(function () { terlambat = true; ok(hasil); }, 5000); })]);
     });
   }
   function beranda() {
+    hentikanGpsHidup();
     S.doc = null; tutupSheet(); show('vHome');
     $('hJudul').textContent = 'Lokasi survei'; $('hSub').textContent = 'Dasbor · PLN UP2K Jateng';
     var ses = Sync.sesi();
@@ -870,7 +897,10 @@
       var akhir = d.tiang.filter(function (t) { return !t.dihapus; }).slice(-1)[0];
       var cabang = d.tiang.filter(function (t) { return !t.dihapus && (t.posisi === 'CABANG' || t.posisi === 'AWAL'); }).slice(-1)[0];
       if (akhir && akhir.posisi !== 'AKHIR') S.induk = akhir.id; else if (cabang) S.induk = cabang.id;
-      show('vLok'); judulLokasi(); pilihTab('tPeta');
+      show('vLok'); judulLokasi(); pilihTab('tPeta'); S.infoUbin = false;
+      tandaPetaLuring().then(function (r) {
+        if (!r && navigator.onLine && d.tiang.some(function (t) { return !t.dihapus; })) setTimeout(function () { toast('Simpan peta area ini agar tetap tampil tanpa sinyal?', { label: 'Simpan peta', fn: function () { $('bPetaLuring').click(); }, lama: 9000 }); }, 1500);
+      });
       setTimeout(function () { siapkanPeta(); gambar(true); if (tabAwal) pilihTab(tabAwal); }, 30);
     }).catch(function (e) { toast('Tidak bisa membuka lokasi: ' + e.message); });
   }
@@ -887,6 +917,7 @@
     S.tab = t;
     document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === t); });
     navSamping(t); navHp(t);
+    if (t === 'tPeta') mulaiGpsHidup(); else hentikanGpsHidup();
     ['tPeta', 'tTiang', 'tRekap', 'tInfo'].forEach(function (x) { $(x).hidden = x !== t; });
     if (t === 'tPeta' && S.peta) setTimeout(function () { S.peta.invalidateSize(); }, 30);
     if (t === 'tTiang') daftarTiang();
@@ -923,8 +954,15 @@
     if (typeof L === 'undefined') { $('peta').textContent = 'Pustaka peta belum termuat. Buka sekali saat ada sinyal agar tersimpan untuk luring.'; return; }
     S.peta = L.map('peta', { zoomControl: false, attributionControl: true }).setView(CONFIG.PETA_AWAL, 16);
     // crossOrigin: ubin yang tersimpan saat survei bisa dipakai lagi untuk peta dasar lembar gambar tanpa sinyal
-    var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, attribution: '&copy; OpenStreetMap' });
-    var citra = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Citra &copy; Esri' });
+    // maxNativeZoom 18: zoom lebih dekat memakai ubin zoom 18 yang diperbesar, sehingga peta luring tetap tampil
+    var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 18, crossOrigin: true, attribution: '&copy; OpenStreetMap' });
+    var citra = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 18, crossOrigin: true, attribution: 'Citra &copy; Esri' });
+    [osm, citra].forEach(function (ly) {
+      ly.on('tileerror', function () {
+        if (S.infoUbin) return; S.infoUbin = true;
+        toast(navigator.onLine ? 'Sebagian peta dasar gagal dimuat. Tiang tetap bisa ditandai.' : 'Tanpa sinyal: area ini belum tersimpan sebagai peta luring. Kotak grid dipakai sebagai latar; GPS dan penandaan tiang tetap jalan.');
+      });
+    });
     osm.addTo(S.peta);
     L.control.layers({ 'Peta jalan': osm, 'Citra satelit': citra }, null, { position: 'bottomleft' }).addTo(S.peta);
     L.control.zoom({ position: 'bottomright' }).addTo(S.peta);
@@ -1099,38 +1137,185 @@
   });
   $('bLokasiSaya').addEventListener('click', function () {
     if (!navigator.geolocation) { toast('GPS tidak tersedia di perangkat ini.'); return; }
-    navigator.geolocation.getCurrentPosition(function (p) { S.peta.setView([p.coords.latitude, p.coords.longitude], 18); },
-      function (e) { toast('Posisi tidak didapat: ' + e.message); }, { enableHighAccuracy: true, timeout: 15000 });
+    var b = S.gpsAkhir;
+    if (b && Date.now() - b.t < 15000) { S.peta.setView([b.lat, b.lon], Math.max(S.peta.getZoom(), 18)); return; }
+    toast('Mencari posisi GPS...');
+    navigator.geolocation.getCurrentPosition(function (p) { catatBacaan(p); titikSaya(); chipGps(); S.peta.setView([p.coords.latitude, p.coords.longitude], 18); },
+      function (e) { toast('Posisi belum didapat: ' + (e.code === 1 ? 'izin lokasi ditolak.' : 'tunggu sebentar di tempat terbuka.')); }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 60000 });
   });
 
-  /* ---------- GPS ---------- */
+  /* ---------- peta tanpa sinyal ----------
+   * Ubin peta jalan dan citra satelit di sekitar lokasi disimpan ke perangkat (zoom 13 sampai 18) sebelum berangkat.
+   * Di lapangan, zoom 19 ke atas memakai ubin zoom 18 yang diperbesar, jadi peta tetap tampil. */
+  var SUMBER_UBIN = {
+    jalan: { nama: 'peta jalan', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', batas: 1500 },
+    citra: { nama: 'citra satelit', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', batas: 2500 }
+  };
+  function ubinXY(lat, lon, z) {
+    var n = Math.pow(2, z), r = lat * Math.PI / 180;
+    return { x: Math.floor((lon + 180) / 360 * n), y: Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n) };
+  }
+  function areaPetaLuring() {
+    var titik = S.doc ? tiangAktif().concat(rumahAktif()) : [];
+    var s, w, n, e;
+    if (titik.length) {
+      s = Math.min.apply(null, titik.map(function (t) { return t.lat; })); n = Math.max.apply(null, titik.map(function (t) { return t.lat; }));
+      w = Math.min.apply(null, titik.map(function (t) { return t.lon; })); e = Math.max.apply(null, titik.map(function (t) { return t.lon; }));
+    } else if (S.peta) {
+      var c = S.peta.getCenter(); s = n = c.lat; w = e = c.lng;
+    } else return null;
+    var pad = 600 / 111320, padLon = pad / Math.cos((s + n) / 2 * Math.PI / 180); // ±600 m di sekeliling jaringan
+    return { s: s - pad, n: n + pad, w: w - padLon, e: e + padLon };
+  }
+  function daftarUbin(area, sumber) {
+    var semua = [], zMaks = 12;
+    for (var z = 13; z <= 18; z++) {
+      var a = ubinXY(area.n, area.w, z), b = ubinXY(area.s, area.e, z), lapis = [];
+      for (var x = a.x; x <= b.x; x++) for (var y = a.y; y <= b.y; y++) lapis.push(sumber.url.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+      if (semua.length + lapis.length > sumber.batas) break;
+      semua = semua.concat(lapis); zMaks = z;
+    }
+    return { url: semua, zMaks: zMaks };
+  }
+  function unduhPetaLuring() {
+    if (!navigator.onLine) { toast('Simpan peta perlu sinyal. Lakukan sebelum berangkat ke lokasi.'); return; }
+    if (!navigator.serviceWorker || !navigator.serviceWorker.controller) { toast('Penyimpanan peta belum aktif. Buka ulang aplikasi sekali saat ada sinyal.'); return; }
+    var area = areaPetaLuring(); if (!area) return;
+    var paket = Object.keys(SUMBER_UBIN).map(function (k) { var d = daftarUbin(area, SUMBER_UBIN[k]); d.k = k; return d; });
+    var total = paket.reduce(function (a, p) { return a + p.url.length; }, 0), urut = [];
+    paket.forEach(function (p) { p.url.forEach(function (u) { urut.push(u); }); });
+    var selesai = 0, gagal = 0, i = 0, batal = false;
+    var panel = el('div', { class: 'unduh-peta' }, [el('b', { text: 'Menyimpan peta untuk luring' }), el('span', { id: 'unduhTxt', text: '0 / ' + total + ' ubin' }), el('div', { class: 'bar-unduh' }, [el('i', { id: 'unduhBar' })]),
+      el('button', { class: 'btn sek kecilbtn', type: 'button', text: 'Hentikan', onclick: function () { batal = true; } })]);
+    $('tPeta').appendChild(panel);
+    function satu() {
+      if (batal || i >= urut.length) return Promise.resolve();
+      var u = urut[i++];
+      return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) gagal++; }, function () { gagal++; }).then(function () {
+        selesai++;
+        var t = $('unduhTxt'); if (t) t.textContent = selesai + ' / ' + total + ' ubin' + (gagal ? ' · ' + gagal + ' gagal' : '');
+        var br = $('unduhBar'); if (br) br.style.width = Math.round(selesai / total * 100) + '%';
+        return satu();
+      });
+    }
+    Promise.all([satu(), satu(), satu(), satu()]).then(function () {
+      panel.remove();
+      var rek = { at: Date.now(), ubin: selesai - gagal, area: area, z: paket.map(function (p) { return p.k + ' z13–' + p.zMaks; }).join(', ') };
+      return DB.get('meta', 'petaLuring').then(function (m) { m = m || {}; if (S.doc) m[S.doc.lokasi.id] = rek; return DB.put('meta', 'petaLuring', m); }).then(function () {
+        tandaPetaLuring();
+        toast(batal ? 'Dihentikan: ' + (selesai - gagal) + ' ubin tersimpan.' : 'Peta tersimpan untuk luring: ' + (selesai - gagal) + ' ubin (' + rek.z + '), radius 600 m dari jaringan.' + (gagal ? ' ' + gagal + ' ubin gagal, ulangi bila perlu.' : ''));
+      });
+    });
+  }
+  function tandaPetaLuring() {
+    var b = $('bPetaLuring'); if (!b || !S.doc) return Promise.resolve(null);
+    return DB.get('meta', 'petaLuring').then(function (m) {
+      var r = m && m[S.doc.lokasi.id];
+      b.classList.toggle('tersimpan', !!r);
+      b.title = r ? 'Peta luring tersimpan ' + new Date(r.at).toLocaleDateString('id-ID') + ' (' + r.ubin + ' ubin). Ketuk untuk memperbarui.' : 'Simpan peta area ini untuk dipakai tanpa sinyal';
+      return r || null;
+    });
+  }
+  $('bPetaLuring').addEventListener('click', function () {
+    tandaPetaLuring().then(function (r) {
+      var area = areaPetaLuring(); if (!area) return;
+      var n = Object.keys(SUMBER_UBIN).reduce(function (a, k) { return a + daftarUbin(area, SUMBER_UBIN[k]).url.length; }, 0);
+      tanya((r ? 'Peta luring sudah tersimpan ' + new Date(r.at).toLocaleDateString('id-ID') + '. Perbarui? ' : '') + 'Akan disimpan peta jalan dan citra satelit radius 600 m di sekitar ' + (tiangAktif().length ? 'jaringan' : 'tengah layar') + ' (± ' + n + ' ubin, ± ' + Math.round(n * 15 / 1024) + ' MB). Lakukan saat ada sinyal, sebaiknya Wi-Fi.', 'Simpan peta').then(function (ok) { if (ok) unduhPetaLuring(); });
+    });
+  });
+
+  /* ---------- GPS ----------
+   * GPS satelit tetap bekerja tanpa sinyal seluler, tetapi tanpa bantuan internet (A-GPS) penguncian pertama lebih lama.
+   * Karena itu GPS dibiarkan menyala selama tab Peta terbuka (GPS "hangat"), layar dijaga tetap menyala,
+   * dan posisi tiang diambil dari rata-rata berbobot banyak bacaan dengan membuang bacaan yang menyimpang. */
+  var TARGET_GPS = 5; // meter: akurasi yang dikejar sebelum berhenti lebih awal
+  S.gpsBuf = []; S.gpsHidup = null; S.kunciLayar = null;
+  function catatBacaan(p) {
+    var b = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: p.timestamp || Date.now() };
+    if (!isFinite(b.lat) || !isFinite(b.acc)) return null;
+    S.gpsBuf.push(b); var batas = Date.now() - 60000;
+    S.gpsBuf = S.gpsBuf.filter(function (x) { return x.t >= batas; }).slice(-60);
+    S.gpsAkhir = b; return b;
+  }
+  function chipGps() {
+    var c = $('gpsChip'); if (!c) return;
+    var b = S.gpsAkhir, umur = b ? (Date.now() - b.t) / 1000 : 1e9;
+    c.className = 'gps-chip ' + (!b || umur > 20 ? 'mati' : b.acc <= TARGET_GPS ? 'baik' : b.acc <= (MASTER.konstanta.gps_akurasi_maks || 15) ? 'sedang' : 'buruk');
+    c.textContent = !b ? 'GPS: mencari satelit...' : umur > 20 ? 'GPS: sinyal hilang ' + Math.round(umur) + ' dtk' : 'GPS ±' + (b.acc < 10 ? b.acc.toFixed(1) : Math.round(b.acc)) + ' m';
+  }
+  function titikSaya() {
+    if (!S.peta || !S.gpsAkhir || typeof L === 'undefined') return;
+    var ll = [S.gpsAkhir.lat, S.gpsAkhir.lon];
+    if (!S.penandaSaya) {
+      S.lingkarSaya = L.circle(ll, { radius: S.gpsAkhir.acc, color: '#3d7bff', weight: 1, fillColor: '#3d7bff', fillOpacity: 0.12, interactive: false }).addTo(S.peta);
+      S.penandaSaya = L.circleMarker(ll, { radius: 7, color: '#fff', weight: 3, fillColor: '#3d7bff', fillOpacity: 1, interactive: false }).addTo(S.peta);
+    } else { S.penandaSaya.setLatLng(ll); S.lingkarSaya.setLatLng(ll).setRadius(S.gpsAkhir.acc); }
+  }
+  function mulaiGpsHidup() {
+    if (S.gpsHidup !== null || !navigator.geolocation || document.hidden) return;
+    S.gpsHidup = navigator.geolocation.watchPosition(function (p) { if (catatBacaan(p)) { chipGps(); titikSaya(); } },
+      function () { chipGps(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 });
+    if (!S.tikGps) S.tikGps = setInterval(chipGps, 5000);
+    // jaga layar tetap menyala: di banyak HP, GPS berhenti saat layar mati
+    if (navigator.wakeLock && !S.kunciLayar) navigator.wakeLock.request('screen').then(function (k) { S.kunciLayar = k; k.addEventListener('release', function () { S.kunciLayar = null; }); }).catch(function () {});
+    chipGps();
+  }
+  function hentikanGpsHidup() {
+    if (S.gpsHidup !== null) { navigator.geolocation.clearWatch(S.gpsHidup); S.gpsHidup = null; }
+    if (S.tikGps) { clearInterval(S.tikGps); S.tikGps = null; }
+    if (S.kunciLayar) { S.kunciLayar.release().catch(function () {}); S.kunciLayar = null; }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) hentikanGpsHidup();
+    else if (S.doc && S.tab === 'tPeta' && !$('vLok').hidden) mulaiGpsHidup();
+  });
+  /* gabungkan bacaan: buang yang menyimpang dari median, lalu rata-rata berbobot 1/akurasi^2 */
+  function olahBacaan(bacaan) {
+    var pakai = bacaan.filter(function (b) { return b.acc <= 100; });
+    if (!pakai.length) pakai = bacaan.slice();
+    pakai.sort(function (a, b) { return a.acc - b.acc; });
+    pakai = pakai.slice(0, Math.max(3, Math.ceil(pakai.length * 0.6)));
+    var med = function (k) { var v = pakai.map(function (b) { return b[k]; }).sort(function (a, b) { return a - b; }); return v[Math.floor(v.length / 2)]; };
+    var m = { lat: med('lat'), lon: med('lon') };
+    var bersih = pakai.filter(function (b) { return Rules.jarak(b, m) <= Math.max(2 * b.acc, 3); });
+    if (!bersih.length) bersih = pakai.slice(0, 1);
+    var sw = 0, la = 0, lo = 0;
+    bersih.forEach(function (b) { var w = 1 / (b.acc * b.acc); sw += w; la += b.lat * w; lo += b.lon * w; });
+    var hasil = { lat: la / sw, lon: lo / sw, acc: bersih[0].acc, n: bacaan.length, dipakai: bersih.length };
+    hasil.sebaran = Math.sqrt(bersih.reduce(function (s, b) { var d = Rules.jarak(b, hasil); return s + d * d; }, 0) / bersih.length);
+    // akurasi dilaporkan konservatif: tidak lebih baik dari bacaan terbaik maupun sebaran titik
+    hasil.acc = Math.max(hasil.acc, hasil.sebaran);
+    return hasil;
+  }
   function kunciGPS() {
     return new Promise(function (ok, gagal) {
       if (!navigator.geolocation) return gagal(new Error('GPS tidak tersedia. Pakai mode Plot.'));
-      var bacaan = [], mulai = Date.now(), selesai = false;
-      $('gpsOverlay').hidden = false; $('gpsTxt').textContent = 'menunggu sinyal satelit...';
+      var mulai = Date.now(), selesai = false, maks = MASTER.konstanta.gps_akurasi_maks || 15;
+      // bacaan GPS hangat 5 detik terakhir ikut dipakai supaya penguncian lebih cepat
+      var bacaan = S.gpsBuf.filter(function (b) { return Date.now() - b.t <= 5000; }).slice();
+      $('gpsOverlay').hidden = false; $('gpsTxt').textContent = bacaan.length ? 'GPS hangat · ' + bacaan.length + ' bacaan' : 'menunggu sinyal satelit... (tanpa internet bisa 30–60 detik di awal)';
       function akhir(err) {
         if (selesai) return; selesai = true;
-        navigator.geolocation.clearWatch(w); $('gpsOverlay').hidden = true;
+        navigator.geolocation.clearWatch(w); clearInterval(tik); $('gpsOverlay').hidden = true;
         if (err) return gagal(err);
-        if (!bacaan.length) return gagal(new Error('Tidak ada bacaan GPS'));
-        // rata-rata berbobot 1/akurasi^2 dari bacaan terbaik
-        bacaan.sort(function (a, b) { return a.acc - b.acc; });
-        var pakai = bacaan.slice(0, Math.max(1, Math.ceil(bacaan.length / 2))), sw = 0, la = 0, lo = 0;
-        pakai.forEach(function (b) { var w = 1 / (b.acc * b.acc); sw += w; la += b.lat * w; lo += b.lon * w; });
-        ok({ lat: la / sw, lon: lo / sw, acc: pakai[0].acc, n: bacaan.length });
+        if (!bacaan.length) return gagal(new Error('GPS belum mendapat posisi. Pindah ke tempat terbuka, tunggu sebentar, atau pakai mode Plot.'));
+        ok(olahBacaan(bacaan));
+      }
+      function cek() {
+        var dt = Date.now() - mulai, baik = bacaan.filter(function (b) { return b.acc <= TARGET_GPS; }).length;
+        var best = bacaan.length ? Math.min.apply(null, bacaan.map(function (b) { return b.acc; })) : null;
+        $('gpsTxt').textContent = bacaan.length ? bacaan.length + ' bacaan · terbaik ±' + (best < 10 ? best.toFixed(1) : Math.round(best)) + ' m · target ±' + TARGET_GPS + ' m · ' + Math.round(dt / 1000) + ' dtk' : 'menunggu sinyal satelit... ' + Math.round(dt / 1000) + ' dtk';
+        if (baik >= 5 && dt >= 4000) return akhir();          // cukup banyak bacaan bagus
+        if (bacaan.length >= 25) return akhir();
+        if (dt >= 15000 && best !== null && best <= maks) return akhir();
+        if (dt >= 30000 && bacaan.length) return akhir();      // waktu habis: pakai yang ada, nanti ditanya
+        if (dt >= 90000) return akhir(new Error('GPS tidak mendapat sinyal satelit. Coba di tempat terbuka, jauh dari atap/pohon rapat, atau pakai mode Plot.'));
       }
       S.gpsBatal = function () { akhir(new Error('dibatalkan')); };
       var w = navigator.geolocation.watchPosition(function (p) {
-        bacaan.push({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy });
-        var best = Math.min.apply(null, bacaan.map(function (b) { return b.acc; }));
-        $('gpsTxt').textContent = bacaan.length + ' bacaan · akurasi terbaik ±' + Math.round(best) + ' m';
-        if (bacaan.length >= 8 || (bacaan.length >= 3 && Date.now() - mulai > 10000)) akhir();
-      }, function (e) { akhir(new Error(e.message || 'GPS ditolak')); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
-      // ponsel yang diam kadang jarang mengirim bacaan baru: cukupkan bila sudah ada bacaan yang memenuhi batas
-      var maks = MASTER.konstanta.gps_akurasi_maks || 15;
-      setTimeout(function () { if (bacaan.some(function (b) { return b.acc <= maks; })) akhir(); }, 6000);
-      setTimeout(function () { if (bacaan.length) akhir(); else akhir(new Error('GPS belum mendapat posisi. Coba di tempat terbuka, atau pakai mode Plot.')); }, 25000);
+        var b = catatBacaan(p); if (b && b.t >= mulai - 5000) bacaan.push(b); chipGps(); titikSaya(); cek();
+      }, function (e) { if (e.code === 1) akhir(new Error('Izin lokasi ditolak. Aktifkan izin lokasi untuk aplikasi ini, atau pakai mode Plot.')); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 90000 });
+      var tik = setInterval(cek, 1000);
     });
   }
   $('bGpsBatal').addEventListener('click', function () { if (S.gpsBatal) S.gpsBatal(); });
@@ -1139,9 +1324,11 @@
     if (!bolehUbah()) { toast('Lokasi sudah dikunci (status ' + STATUS[S.doc.lokasi.status] + ').'); return; }
     kunciGPS().then(function (p) {
       var maks = MASTER.konstanta.gps_akurasi_maks || 15;
-      var lanjut = p.acc > maks ? tanya('Akurasi GPS ±' + Math.round(p.acc) + ' m melebihi batas ' + maks + ' m. Tetap simpan?', 'Simpan') : Promise.resolve(true);
+      var lanjut = p.acc > maks ? pilihan('Akurasi GPS ±' + Math.round(p.acc) + ' m (' + p.n + ' bacaan) melebihi batas ' + maks + ' m. Di bawah atap atau pohon rapat akurasi turun.', [['simpan', 'Tetap simpan ±' + Math.round(p.acc) + ' m'], ['ulang', 'Ulangi penguncian GPS'], ['plot', 'Pindah ke mode Plot']]) : Promise.resolve('simpan');
       return lanjut.then(function (v) {
-        if (!v) return;
+        if (v === 'ulang') { $('bTandai').click(); return; }
+        if (v === 'plot') { $('segCara').querySelector('[data-m=plot]').click(); return; }
+        if (v !== 'simpan') return;
         if (S.objek === 'rumah') tambahRumah(p.lat, p.lon, 'GPS', Math.round(p.acc * 10) / 10);
         else tambahTiang(p.lat, p.lon, 'GPS', Math.round(p.acc * 10) / 10);
       });
@@ -1402,6 +1589,8 @@
     return new Promise(function (ok) {
       var cadangan = { lat: t.lat, lon: t.lon, acc: t.akurasi || null, sumber: 'koordinat tiang' };
       if (!navigator.geolocation) return ok(cadangan);
+      var h = S.gpsAkhir; // GPS hangat dari tab Peta: langsung pakai bila masih segar
+      if (h && Date.now() - h.t < 15000 && h.acc <= 50) return ok({ lat: h.lat, lon: h.lon, acc: h.acc, sumber: 'GPS saat foto' });
       var selesai = false, tm = setTimeout(function () { if (!selesai) { selesai = true; ok(cadangan); } }, 8000);
       navigator.geolocation.getCurrentPosition(function (p) {
         if (selesai) return; selesai = true; clearTimeout(tm);

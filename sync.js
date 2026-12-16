@@ -11,25 +11,37 @@ var Sync = (function () {
   function onStatus(fn) { pendengar.push(fn); }
   function kabar(s) { pendengar.forEach(function (fn) { try { fn(s); } catch (e) {} }); }
 
+  // sinyal lemah: permintaan yang menggantung dihentikan supaya aplikasi tidak menunggu selamanya
+  var BATAS_WAKTU = { unggahFoto: 90000, simpanLokasi: 45000 };
   function api(action, payload) {
     if (!CONFIG.API_URL) return Promise.reject(new Error('API belum diatur'));
+    if (!navigator.onLine) return Promise.reject(new Error('Tidak ada sinyal'));
+    var ab = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var tm = setTimeout(function () { if (ab) ab.abort(); }, BATAS_WAKTU[action] || 25000);
     return fetch(CONFIG.API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // permintaan sederhana: tanpa preflight CORS
       body: JSON.stringify({ action: action, token: sesi && sesi.token, payload: payload || {} }),
-      redirect: 'follow'
+      redirect: 'follow', signal: ab ? ab.signal : undefined
     }).then(function (r) { return r.json(); }).then(function (j) {
+      clearTimeout(tm);
       if (!j.ok) {
         var e = new Error((j.error && j.error.message) || 'Permintaan ditolak');
-        e.code = j.error && j.error.code; throw e;
+        e.code = j.error && j.error.code;
+        if (e.code === 'SESI' && sesi && !sesi.demo) { sesi.kedaluwarsa = true; DB.put('meta', 'sesi', sesi); }
+        throw e;
       }
       return j.data;
+    }, function (e) {
+      clearTimeout(tm);
+      throw new Error(e && e.name === 'AbortError' ? 'Sinyal terlalu lemah (waktu habis). Data tetap aman di perangkat.' : 'Tidak bisa menghubungi server. Data tetap aman di perangkat.');
     });
   }
 
   function muatSesi() {
     return DB.get('meta', 'sesi').then(function (s) {
-      if (s && s.exp && s.exp < Date.now() && !s.demo) s = null;
+      // sesi yang habis masa berlakunya tetap dipakai untuk bekerja tanpa sinyal; kirim data menunggu login ulang
+      if (s && s.exp && s.exp < Date.now() && !s.demo) s.kedaluwarsa = true;
       sesi = s || null; return sesi;
     });
   }
@@ -75,7 +87,7 @@ var Sync = (function () {
   }
   var _jml = 0, _err = '';
   function status() {
-    return { demo: modeDemo(), online: navigator.onLine, menunggu: _jml, sedang: sedang, error: _err };
+    return { demo: modeDemo(), online: navigator.onLine, menunggu: _jml, sedang: sedang, error: _err, kedaluwarsa: !!(sesi && sesi.kedaluwarsa) };
   }
   function hitungAntrean() {
     return Promise.all([DB.get('meta', 'antrean'), DB.get('meta', 'antreanFoto')]).then(function (r) {
@@ -86,7 +98,7 @@ var Sync = (function () {
   function jadwalkan() { clearTimeout(tmr); tmr = setTimeout(kirim, 1500); }
 
   function kirim() {
-    if (modeDemo() || sedang || !navigator.onLine || !sesi) return hitungAntrean().then(function () { kabar(status()); });
+    if (modeDemo() || sedang || !navigator.onLine || !sesi || sesi.kedaluwarsa) return hitungAntrean().then(function () { kabar(status()); });
     sedang = true; _err = ''; kabar(status());
     return DB.get('meta', 'antrean').then(function (q) {
       q = q || [];

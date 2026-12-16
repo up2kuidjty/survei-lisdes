@@ -502,3 +502,21 @@ table{border-collapse:collapse;width:100%}
   .tabel-lap td.angka{text-align:left}
   .tabel-lap td:first-child{display:none}
 }
+/* ---------- GPS hidup dan peta luring ---------- */
+.gps-chip{position:absolute;left:12px;top:184px;z-index:500;background:#fff;border-radius:999px;padding:6px 12px 6px 26px;font-size:13px;font-weight:700;box-shadow:var(--bayang);color:var(--tinta);pointer-events:none}
+.gps-chip::before{content:"";position:absolute;left:10px;top:50%;width:9px;height:9px;margin-top:-4.5px;border-radius:50%;background:#a3a6c4}
+.gps-chip.baik::before{background:#1fb58f;box-shadow:0 0 0 4px rgba(31,181,143,.2)}
+.gps-chip.sedang::before{background:#ffb547;box-shadow:0 0 0 4px rgba(255,181,71,.25)}
+.gps-chip.buruk::before{background:#ff5f8f;box-shadow:0 0 0 4px rgba(255,95,143,.2)}
+.gps-chip.mati{color:var(--abu)}
+.fab-luring{top:178px;bottom:auto!important;right:12px;width:46px;height:46px;border-radius:14px;display:grid;place-items:center}
+.fab-luring.tersimpan{background:var(--gradasi);color:#fff}
+.fab-luring.tersimpan::after{content:"✓";position:absolute;right:-4px;top:-4px;width:18px;height:18px;border-radius:50%;background:#1fb58f;color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:800;border:2px solid #fff}
+/* latar grid saat ubin peta belum tersimpan: orientasi tetap terbaca */
+#peta.leaflet-container{background-color:#eef0f7;background-image:linear-gradient(rgba(82,54,230,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(82,54,230,.08) 1px,transparent 1px);background-size:32px 32px}
+.unduh-peta{position:absolute;left:12px;right:12px;top:232px;z-index:700;background:#fff;border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(54,35,170,.2);display:flex;flex-direction:column;gap:6px}
+.unduh-peta span{font-size:13px;color:var(--abu)}
+.bar-unduh{height:8px;border-radius:999px;background:#eceefa;overflow:hidden}
+.bar-unduh i{display:block;height:100%;width:0;background:var(--gradasi);transition:width .2s}
+.unduh-peta .btn{align-self:flex-start}
+@media (min-width:900px){ .gps-chip{top:72px} .fab-luring{top:66px} .unduh-peta{left:auto;width:360px;top:124px} }
