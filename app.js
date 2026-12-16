@@ -1949,7 +1949,11 @@
     box.appendChild(el('div', { class: 'aksi' }, [
       el('button', { class: 'btn sek', text: 'GeoJSON (QGIS)', onclick: function () { unduh(nama + '.geojson', JSON.stringify(Rules.geojson(d, d.lokasi), null, 1), 'application/geo+json'); } }),
       el('button', { class: 'btn sek', text: 'Rekap CSV', onclick: function () { unduh(nama + '_rekap.csv', csvRekap(rk, kt), 'text/csv'); } }),
-      el('button', { class: 'btn sek', text: 'Cadangan JSON', onclick: function () { unduh(nama + '_cadangan.json', JSON.stringify(d, null, 1)); } })
+      el('button', { class: 'btn sek', text: 'Cadangan JSON', onclick: function () { unduh(nama + '_cadangan.json', JSON.stringify(d, null, 1)); } }),
+      el('button', { class: 'btn sek web-saja', text: 'Export KML', title: 'Tiang TM/TR dan jaringan JTM/JTR untuk Google Earth, My Maps, atau QGIS', onclick: function () {
+        if (!tiangAktif().length) { toast('Belum ada tiang untuk diekspor.'); return; }
+        unduh(nama + '_jaringan.kml', Rules.kml(d, d.lokasi), 'application/vnd.google-earth.kml+xml');
+      } })
     ]));
   }
   /* formulir data lembar: identitas lokasi dan paraf */

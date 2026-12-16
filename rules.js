@@ -479,6 +479,63 @@ var Rules = (function () {
     return { type: 'FeatureCollection', features: f };
   }
 
+  /* ---------- ekspor KML: tiang TM/TR dan jaringan JTM/JTR, untuk Google Earth / My Maps / QGIS ---------- */
+  var KONDUKTOR = {
+    JTM1: 'AAAC 70 mm² (A3C) 2 kawat', JTM3: 'AAAC 70 mm² (A3C) 3 kawat',
+    JTR1: 'NFA2X-T 2x70+N.70 mm² (LVTC)', JTR3: 'NFA2X-T 3x70+N.70 mm² (LVTC)',
+    UB1: 'AAAC 70 mm² 2 kawat + NFA2X-T 2x70+N.70 mm²', UB3: 'AAAC 70 mm² 3 kawat + NFA2X-T 3x70+N.70 mm²'
+  };
+  function ukuranTiang(t) {
+    if (t.kode_tiang) return t.kode_tiang;
+    var k = (t.kons || []).filter(function (x) { return /^[CS]\d+-\d+$/.test(x.k); })[0];
+    return k ? k.k : '';
+  }
+  function fungsiTiang(adj) {
+    var tm = adj.some(function (x) { return (JENIS[x.g.jenis] || {}).jtm; }), tr = adj.some(function (x) { return (JENIS[x.g.jenis] || {}).jtr; });
+    return tm && tr ? 'TM+TR' : tm ? 'TM' : tr ? 'TR' : '-';
+  }
+  function kml(data, lokasi) {
+    lokasi = lokasi || {};
+    var idx = indeks(data);
+    function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function ed(rows) { return '<ExtendedData>' + rows.map(function (r) { return '<Data name="' + esc(r[0]) + '"><value>' + esc(r[1]) + '</value></Data>'; }).join('') + '</ExtendedData>'; }
+    function html(rows) { return '<description>' + esc('<table>' + rows.map(function (r) { return '<tr><td><b>' + esc(r[0]) + '</b></td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>') + '</description>'; }
+    function kord(t) { return Number(t.lon).toFixed(7) + ',' + Number(t.lat).toFixed(7) + ',0'; }
+    // warna KML = aabbggrr
+    var gaya = [['t_TM', 'ff0000ff'], ['t_TMTR', 'ff00a5ff'], ['t_TR', 'ff00b400'], ['t_EKS', 'ff808080']].map(function (g) {
+      return '<Style id="' + g[0] + '"><IconStyle><color>' + g[1] + '</color><scale>0.9</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle><LabelStyle><scale>0.8</scale></LabelStyle></Style>';
+    }).concat([['g_JTM', 'ff0000ff', 3], ['g_UB', 'ff00a5ff', 3], ['g_JTR', 'ff00b400', 2], ['g_EKS', 'ff808080', 2]].map(function (g) {
+      return '<Style id="' + g[0] + '"><LineStyle><color>' + g[1] + '</color><width>' + g[2] + '</width></LineStyle></Style>';
+    }));
+    var tTM = [], tTR = [], gJTM = [], gJTR = [];
+    Object.keys(idx.tiang).forEach(function (id) {
+      var t = idx.tiang[id], f = fungsiTiang(idx.adj[id]), eks = t.status_aset === 'EKSISTING';
+      var uk = ukuranTiang(t) || (eks ? 'Eksisting' : '-');
+      var kons = (t.kons || []).filter(function (x) { return !/^[CS]\d+-\d+$/.test(x.k); }).map(function (x) { return (x.q > 1 ? x.q + ' ' : '') + x.k; }).join(', ');
+      var rows = [['No tiang', t.no], ['Fungsi', f], ['Status', eks ? 'Eksisting' : 'Baru'], ['Ukuran tiang', uk], ['Material', t.material === 'BESI' ? 'Besi' : 'Beton'],
+        ['Trafo', Number(t.trafo_kva) > 0 ? t.trafo_kva + ' kVA' : '-'], ['Konstruksi', kons || '-'],
+        ['Latitude', Number(t.lat).toFixed(7)], ['Longitude', Number(t.lon).toFixed(7)]];
+      var p = '<Placemark><name>' + esc(t.no) + '</name><styleUrl>#' + (eks ? 't_EKS' : f === 'TM+TR' ? 't_TMTR' : f === 'TR' ? 't_TR' : 't_TM') + '</styleUrl>' +
+        html(rows) + ed(rows) + '<Point><coordinates>' + kord(t) + '</coordinates></Point></Placemark>';
+      (f === 'TR' ? tTR : tTM).push([t.no, p]);
+    });
+    (data.gawang || []).forEach(function (g) {
+      var a = idx.tiang[g.dari], b = idx.tiang[g.ke], j = JENIS[g.jenis];
+      if (g.dihapus || !a || !b || !j) return;
+      var pj = Math.round(panjangPakai(g) * 10) / 10, eks = g.status_aset === 'EKSISTING';
+      var rows = [['Gawang', a.no + ' - ' + b.no], ['Jenis', j.nama], ['Konduktor', KONDUKTOR[g.jenis] || '-'], ['Status', eks ? 'Eksisting' : 'Baru'], ['Panjang (m)', pj]];
+      var p = '<Placemark><name>' + esc(a.no + '-' + b.no + ' (' + pj + ' m)') + '</name><styleUrl>#' + (eks ? 'g_EKS' : j.jtm && j.jtr ? 'g_UB' : j.jtm ? 'g_JTM' : 'g_JTR') + '</styleUrl>' +
+        html(rows) + ed(rows) + '<LineString><tessellate>1</tessellate><coordinates>' + kord(a) + ' ' + kord(b) + '</coordinates></LineString></Placemark>';
+      (j.jtm ? gJTM : gJTR).push([a.no, p]);
+    });
+    function urut(x) { return x.sort(function (p, q) { return String(p[0]).localeCompare(String(q[0]), 'id', { numeric: true }); }).map(function (x) { return x[1]; }).join('\n'); }
+    function folder(n, isi) { return isi.length ? '<Folder><name>' + esc(n) + ' (' + isi.length + ')</name>\n' + urut(isi) + '\n</Folder>' : ''; }
+    var judul = [lokasi.dusun || lokasi.nama, lokasi.desa, lokasi.kecamatan, lokasi.kabupaten].filter(Boolean).join(', ') || 'Lokasi survei';
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document>\n<name>' + esc(judul) + '</name>\n' +
+      '<description>' + esc('Ekspor Aplikasi Survei Lisdes UP2K Jateng, ' + new Date().toLocaleString('id-ID')) + '</description>\n' + gaya.join('\n') + '\n' +
+      [folder('Tiang TM', tTM), folder('Tiang TR', tTR), folder('Gawang JTM', gJTM), folder('Gawang JTR', gJTR)].filter(Boolean).join('\n') + '\n</Document></kml>\n';
+  }
+
   /* ---------- rekap lokasi (format Data Lokasi / Rekap Material UP3 UP2K Jateng) ---------- */
   var KOLOM_REKAP = [
     // [kunci, judul, kelompok, format]  format: t=teks, n=bilangan bulat, d3=3 desimal, rp=rupiah, k=koordinat
@@ -638,7 +695,7 @@ var Rules = (function () {
   }
 
   return {
-    JENIS: JENIS, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
+    JENIS: JENIS, KONDUKTOR: KONDUKTOR, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
     indeks: indeks, analisisTiang: analisisTiang, saran: saran, gabung: gabung, perbaruiSemua: perbaruiSemua,
     rekap: rekap, keterangan: keterangan, validasi: validasi, rab: rab, geojson: geojson,
     gabungData: gabungData, tandaTangan: tandaTangan, waktu: waktu,
