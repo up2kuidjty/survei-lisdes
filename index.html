@@ -21,6 +21,7 @@
     <button data-nav="tPeta"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z"/></svg>Peta</button>
     <button data-nav="tTiang"><svg viewBox="0 0 24 24"><path d="M11 2h2v20h-2zM5 5h14v2H5zM7 9h10v2H7z"/></svg>Tiang</button>
     <button data-nav="tRekap"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/></svg>Gambar ABD</button>
+    <button data-nav="laporan"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zM14 3.5V8h4.5zM8.5 12h9v1.6h-9zm0 3.4h9V17h-9zm0 3.4h6v1.6h-6z"/></svg>Laporan</button>
     <button data-nav="tInfo"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>Info</button>
   </nav>
   <div class="side-user" id="sideUser"></div>
@@ -60,6 +61,7 @@
       <div><h2>Data lokasi</h2><span class="kecil" id="infoTabel"></span></div>
       <div class="aksi-atas">
         <button id="bKeRekap" class="btn sek">Rekap Lokasi</button>
+        <button id="bKeLaporan" class="btn sek">Laporan</button>
         <button id="bContoh" class="btn sek">Muat contoh</button>
         <button id="bBaru" class="btn">+ Lokasi baru</button>
       </div>
@@ -87,6 +89,23 @@
     <div id="isiRekap" class="tabel-wadah gulir"></div>
   </section>
 </main>
+
+<main id="vLaporan" class="view" hidden>
+  <section class="ringkas" id="ringkasLap" aria-label="Ringkasan laporan"></section>
+  <section class="panel-tabel lebar">
+    <div class="tabel-kepala">
+      <div><h2>Laporan hasil survei</h2><span class="kecil" id="infoLap"></span></div>
+      <div class="aksi-atas">
+        <button id="bLapMuat" class="btn sek">Muat ulang</button>
+        <button id="bLapRekap" class="btn sek">Cetak rekap daftar</button>
+      </div>
+    </div>
+    <div class="saring" id="saringLap"></div>
+    <div id="isiLap" class="tabel-wadah"></div>
+    <div class="halaman" id="halLap"></div>
+  </section>
+</main>
+<div id="lapCetak" aria-hidden="true"></div>
 
 <main id="vLok" class="view" hidden>
   <section id="tPeta" class="tab">

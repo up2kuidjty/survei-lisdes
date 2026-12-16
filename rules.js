@@ -524,7 +524,7 @@ var Rules = (function () {
     ['t14_350', 't12_350', 't12_200', 't9_200', 't_lain', 'trafo1', 'trafo3', 'lvsb', 'fco', 'la', 'tumpu', 'tarik', 'nyy_m'].forEach(function (k) { r[k] = 0; });
     var PETA_T = { '14-350': 't14_350', '12-350': 't12_350', '12-200': 't12_200', '9-200': 't9_200' };
     var PETA_M = { tr1: 'trafo1', tr3: 'trafo3', lvsb: 'lvsb', fco: 'fco', la: 'la', tumpu: 'tumpu', tarik: 'tarik', nyy70: 'nyy_m' };
-    var seg = { JTM: [0, 0], JTR: [0, 0], GARDU: [0, 0] }; // [MDU, jasa + hardware]
+    var seg = { JTM: [0, 0, 0], JTR: [0, 0, 0], GARDU: [0, 0, 0] }; // [MDU, hardware, jasa]
     Object.keys(idx.tiang).forEach(function (id) {
       var t = idx.tiang[id], g = analisisTiang(t, idx).grup;
       (t.kons || []).forEach(function (it) {
@@ -533,32 +533,38 @@ var Rules = (function () {
         if (mt) {
           r[PETA_T[mt[1]] || 't_lain'] += q;
           var hT = hargaT['C' + mt[1]] || [0, 0, 0];
-          seg[sg][0] += (hT[0] + hT[1]) * q; seg[sg][1] += hT[2] * q; // tiang beton dihitung sebagai MDU
+          seg[sg][0] += (hT[0] + hT[1]) * q; seg[sg][2] += hT[2] * q; // tiang beton dihitung sebagai MDU
           return;
         }
         var e = info[kode] || info[kode.replace(/ \((JTM|JTR)\)$/, '')];
         if (!e) return;
         if (e.m) Object.keys(e.m).forEach(function (k) { if (PETA_M[k]) r[PETA_M[k]] += e.m[k] * q; });
-        if (e.h) { seg[sg][0] += e.h[0] * q; seg[sg][1] += (e.h[1] + e.h[2]) * q; }
+        if (e.h) { seg[sg][0] += e.h[0] * q; seg[sg][1] += e.h[1] * q; seg[sg][2] += e.h[2] * q; }
       });
     });
     r.aaac_m = kt.totalA3C; r.nfa2_m = kt.totalNFA2; r.nfa3_m = kt.nfa3 || 0;
     var P = master.penghantar || {}, up = P.upah_kms || {};
     seg.JTM[0] += kt.totalA3C * ((P['AAAC 70 mm2'] || {}).mat || 0);
     seg.JTR[0] += (kt.totalNFA2 + (kt.nfa3 || 0)) * ((P['NFA2X-T 2x70+N.70mm2'] || {}).mat || 0);
-    seg.JTM[1] += (kt.rute.JTM1 * (up.JTM1 || 0) + kt.rute.UB1 * (up.UB1_A3C || 0) + kt.rute.JTM3 * (up.JTM3 || 0)) / 1000;
-    seg.JTR[1] += ((kt.rute.JTR1 + kt.rute.UB1) * (up.JTR1 || 0) + (kt.rute.JTR3 + kt.rute.UB3) * (up.JTR3 || 0)) / 1000;
+    seg.JTM[2] += (kt.rute.JTM1 * (up.JTM1 || 0) + kt.rute.UB1 * (up.UB1_A3C || 0) + kt.rute.JTM3 * (up.JTM3 || 0)) / 1000;
+    seg.JTR[2] += ((kt.rute.JTR1 + kt.rute.UB1) * (up.JTR1 || 0) + (kt.rute.JTR3 + kt.rute.UB3) * (up.JTR3 || 0)) / 1000;
     var slo = (K.slo_persen === undefined ? 2.5 : K.slo_persen) / 100;
     r.b_mdu = Math.round(seg.JTM[0] + seg.JTR[0] + seg.GARDU[0]);
-    r.b_jtm = Math.round(seg.JTM[1]); r.b_jtr = Math.round(seg.JTR[1]); r.b_gardu = Math.round(seg.GARDU[1]);
+    r.b_jtm = Math.round(seg.JTM[1] + seg.JTM[2]); r.b_jtr = Math.round(seg.JTR[1] + seg.JTR[2]); r.b_gardu = Math.round(seg.GARDU[1] + seg.GARDU[2]);
     r.b_slo = Math.round((r.b_mdu + r.b_jtm + r.b_jtr + r.b_gardu) * slo);
-    r.biaya_jtm = Math.round((seg.JTM[0] + seg.JTM[1]) * (1 + slo));
-    r.biaya_jtr = Math.round((seg.JTR[0] + seg.JTR[1]) * (1 + slo));
-    r.biaya_gardu = Math.round((seg.GARDU[0] + seg.GARDU[1]) * (1 + slo));
+    r.biaya_jtm = Math.round((seg.JTM[0] + seg.JTM[1] + seg.JTM[2]) * (1 + slo));
+    r.biaya_jtr = Math.round((seg.JTR[0] + seg.JTR[1] + seg.JTR[2]) * (1 + slo));
+    r.biaya_gardu = Math.round((seg.GARDU[0] + seg.GARDU[1] + seg.GARDU[2]) * (1 + slo));
+    // rincian untuk laporan: MDU, hardware, jasa per segmen (tidak ditulis ke sheet)
+    r.b_hdw = Math.round(seg.JTM[1] + seg.JTR[1] + seg.GARDU[1]); r.b_jasa = Math.round(seg.JTM[2] + seg.JTR[2] + seg.GARDU[2]);
+    r.seg = { JTM: seg.JTM.map(Math.round), JTR: seg.JTR.map(Math.round), GARDU: seg.GARDU.map(Math.round) }; r.slo_persen = slo * 100;
     r.b_total = r.b_mdu + r.b_jtm + r.b_jtr + r.b_gardu + r.b_slo;
     var val = validasi(data, master), salah = {};
     val.forEach(function (v) { if (v.lv === 'err') salah[v.id] = 1; });
     r.status_survei = l.status || 'DRAF';
+    var pf = l.paraf || {}; if (typeof pf === 'string') { try { pf = JSON.parse(pf); } catch (e) { pf = {}; } }
+    r.surveyor = l.surveyor || l.dibuat_oleh || ''; r.drafter = (pf.digambar && pf.digambar.nama) || '';
+    r.tgl_survei = l.tgl_survei || l.created_at || '';
     r.n_tiang = aktif.length; r.n_rumah = rumah.length;
     r.n_catatan = val.filter(function (v) { return v.lv === 'err'; }).length;
     r.progres = aktif.length ? Math.round(aktif.filter(function (t) { return !salah[t.id]; }).length / aktif.length * 100) : 0;

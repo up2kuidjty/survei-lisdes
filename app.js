@@ -62,18 +62,18 @@
   }
   function dalamPratinjau() { try { return window.self !== window.top; } catch (e) { return true; } }
   function show(v) {
-    ['vLogin', 'vHome', 'vLok', 'vRekap'].forEach(function (x) { $(x).hidden = x !== v; });
-    $('bBack').hidden = v !== 'vLok' && v !== 'vRekap';
+    ['vLogin', 'vHome', 'vLok', 'vRekap', 'vLaporan'].forEach(function (x) { $(x).hidden = x !== v; });
+    $('bBack').hidden = v !== 'vLok' && v !== 'vRekap' && v !== 'vLaporan';
     document.body.classList.toggle('masuk', v !== 'vLogin');
     document.querySelector('.bar').hidden = v === 'vLogin';
-    navSamping(v === 'vHome' ? 'home' : (v === 'vRekap' ? 'rekap' : S.tab));
+    navSamping(v === 'vHome' ? 'home' : (v === 'vRekap' ? 'rekap' : (v === 'vLaporan' ? 'laporan' : S.tab)));
   }
   /* sidebar versi web */
   function inisial(n) { return String(n || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(function (x) { return x[0].toUpperCase(); }).join(''); }
   function navSamping(aktif) {
     document.querySelectorAll('.side-nav button').forEach(function (b) {
       var t = b.dataset.nav;
-      b.disabled = t !== 'home' && t !== 'rekap' && !S.doc;
+      b.disabled = t !== 'home' && t !== 'rekap' && t !== 'laporan' && !S.doc; // menu dasbor selalu aktif
       b.classList.toggle('on', t === aktif);
     });
     var ses = Sync.sesi(), u = $('sideUser'); u.innerHTML = '';
@@ -87,6 +87,7 @@
     b.addEventListener('click', function () {
       if (b.dataset.nav === 'home') { tutupSheet(); beranda(); }
       else if (b.dataset.nav === 'rekap') { tutupSheet(); halamanRekap(); }
+      else if (b.dataset.nav === 'laporan') { tutupSheet(); halamanLaporan(); }
       else if (S.doc) pilihTab(b.dataset.nav);
     });
   });
@@ -196,6 +197,211 @@
     ].forEach(function (x) {
       box.appendChild(el('div', { class: 'stat' }, [el('span', { text: x[0] }), el('b', { text: String(x[1]) }), el('i', { text: x[2] })]));
     });
+  }
+  /* ---------- Laporan hasil survei ---------- */
+  S.lap = { q: '', up3: '', surveyor: '', status: '', hal: 1, per: 10 };
+  function tglPendek(v) { var t = Rules.waktu(v); return t ? new Date(t).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'; }
+  function tglPanjang(v) { var t = /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? new Date(v + 'T00:00:00').getTime() : Rules.waktu(v); return t ? new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-'; }
+  function namaOrang(v) { v = String(v || ''); return v.indexOf('@') > 0 ? v.split('@')[0].replace(/[._]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : v; }
+  function halamanLaporan() {
+    S.doc = null; tutupSheet(); show('vLaporan');
+    $('hJudul').textContent = 'Laporan'; $('hSub').textContent = 'Laporan hasil survei per lokasi';
+    $('isiLap').innerHTML = '<p class="kecil" style="padding:14px">Memuat data laporan...</p>';
+    muatBaris().then(function (h) {
+      S.baris = h.baris;
+      $('infoLap').textContent = (h.server ? 'Data server dan perangkat ini' : 'Data di perangkat ini saja') + ' · ' + h.baris.length + ' lokasi';
+      saringLaporan(); isiLaporan();
+    });
+  }
+  $('bLapMuat').addEventListener('click', halamanLaporan);
+  $('bLapRekap').addEventListener('click', function () { cetakRekapDaftar(barisLaporan()); });
+  function barisLaporan() {
+    return saringBaris(S.baris || [], S.lap).sort(function (a, b) {
+      return String(a.up3 || '').localeCompare(String(b.up3 || '')) || String(a.desa || '').localeCompare(String(b.desa || '')) || String(a.nama || '').localeCompare(String(b.nama || ''));
+    });
+  }
+  function saringLaporan() {
+    var f = S.lap, sr = $('saringLap'), semua = S.baris || []; sr.innerHTML = '';
+    var cari = el('input', { type: 'search', placeholder: 'Cari lokasi, desa, surveyor...', value: f.q, 'aria-label': 'Cari laporan' });
+    cari.addEventListener('input', function () { f.q = this.value; f.hal = 1; isiLaporan(); });
+    sr.appendChild(cari);
+    sr.appendChild(pilihSaring('UP3', f.up3, Rules.UP3_JATENG.concat(nilaiUnik(semua, 'up3')).filter(function (v, i, a) { return v && a.indexOf(v) === i; }).map(function (u) { return [u, u]; }), function (v) { f.up3 = v; f.hal = 1; isiLaporan(); }));
+    sr.appendChild(pilihSaring('Surveyor', f.surveyor, nilaiUnik(semua, 'surveyor').map(function (u) { return [u, namaOrang(u)]; }), function (v) { f.surveyor = v; f.hal = 1; isiLaporan(); }));
+    sr.appendChild(pilihSaring('Status', f.status, Object.keys(STATUS).map(function (k) { return [k, STATUS[k]]; }), function (v) { f.status = v; f.hal = 1; isiLaporan(); }));
+  }
+  function isiLaporan() {
+    var f = S.lap, rows = barisLaporan(), box = $('isiLap'); box.innerHTML = '';
+    var rk = $('ringkasLap'); rk.innerHTML = '';
+    [['Lokasi', rows.length, 'sesuai saringan'], ['Surveyor', nilaiUnik(rows, 'surveyor').length, 'petugas'], ['JTM', fmt(jumlah(rows, 'jtm_kms'), 3), 'kms'], ['JTR', fmt(jumlah(rows, 'jtr_kms'), 3), 'kms'],
+     ['Trafo', fmt(jumlah(rows, 'gardu_kva'), 0) + ' kVA', fmt(jumlah(rows, 'trafo1') + jumlah(rows, 'trafo3'), 0) + ' unit'], ['Calon pelanggan', fmt(jumlah(rows, 'capel'), 0), 'rumah'],
+     ['Estimasi RAB', rupiahSingkat(jumlah(rows, 'b_total')), 'sebelum PPN']].forEach(function (x) {
+      rk.appendChild(el('div', { class: 'stat' }, [el('span', { text: x[0] }), el('b', { text: String(x[1]) }), el('i', { text: x[2] })]));
+    });
+    if (!rows.length) { box.appendChild(el('div', { class: 'kosong', text: (S.baris || []).length ? 'Tidak ada lokasi yang cocok dengan saringan.' : 'Belum ada lokasi hasil survei.' })); $('halLap').innerHTML = ''; return; }
+    var nHal = Math.max(1, Math.ceil(rows.length / f.per)); if (f.hal > nHal) f.hal = nHal;
+    var awal = (f.hal - 1) * f.per, tampil = rows.slice(awal, awal + f.per);
+    var tb = el('table', { class: 'tabel-lok tabel-lap' }), th = el('tr');
+    ['No', 'Lokasi', 'UP3 / ULP', 'Surveyor', 'Status', 'Tgl survei', 'JTM (kms)', 'JTR (kms)', 'Trafo', 'Capel', 'Estimasi RAB', ''].forEach(function (k, i) { th.appendChild(el('th', { scope: 'col', class: i >= 6 && i <= 10 ? 'angka' : '', text: k })); });
+    tb.appendChild(el('thead', {}, [th]));
+    var body = el('tbody');
+    tampil.forEach(function (r, i) {
+      var st = r.status_survei || 'DRAF', trf = (Number(r.trafo1) || 0) + (Number(r.trafo3) || 0);
+      body.appendChild(el('tr', { class: r._lokal ? '' : 'jauh' }, [
+        el('td', { 'data-label': 'No', class: 'kecil', text: String(awal + i + 1) }),
+        el('td', { 'data-label': 'Lokasi' }, [el('b', { text: r.nama || r.dusun || 'Tanpa nama' }), el('span', { class: 'sub', text: [r.desa, r.kecamatan, r.kabupaten].filter(Boolean).join(' · ') || '-' })]),
+        el('td', { 'data-label': 'UP3 / ULP' }, [el('b', { text: r.up3 || '-' }), el('span', { class: 'sub', text: r.ulp || '' })]),
+        el('td', { 'data-label': 'Surveyor' }, [el('b', { text: namaOrang(r.surveyor) || '-' }), el('span', { class: 'sub', text: r.drafter ? 'Drafter: ' + r.drafter : '' })]),
+        el('td', { 'data-label': 'Status' }, [el('span', { class: 'pil-status', style: '--w:' + (WARNA_STATUS[st] || '#999') }, [el('i'), STATUS[st] || st])]),
+        el('td', { 'data-label': 'Tgl survei', class: 'kecil', text: tglPendek(r.tgl_survei || r.updated_at) }),
+        el('td', { 'data-label': 'JTM (kms)', class: 'angka', text: fmt(Number(r.jtm_kms) || 0, 3) }),
+        el('td', { 'data-label': 'JTR (kms)', class: 'angka', text: fmt(Number(r.jtr_kms) || 0, 3) }),
+        el('td', { 'data-label': 'Trafo', class: 'angka', text: trf ? trf + ' / ' + fmt(Number(r.gardu_kva) || 0, 0) + ' kVA' : '-' }),
+        el('td', { 'data-label': 'Capel', class: 'angka', text: fmt(Number(r.capel) || 0, 0) }),
+        el('td', { 'data-label': 'Estimasi RAB', class: 'angka', text: rp(Number(r.b_total) || 0) }),
+        el('td', { class: 'aksi-baris' }, [el('button', { class: 'btn btn-cetak', type: 'button', 'aria-label': 'Cetak laporan ' + (r.nama || ''), onclick: function (e) { e.stopPropagation(); cetakLaporan(r.lokasi_id, e.currentTarget); } }, [ikon('M6 2h12v5H6zM4 8h16a2 2 0 012 2v7h-4v5H6v-5H2v-7a2 2 0 012-2zm4 9v3h8v-3z'), 'Cetak'])])
+      ]));
+    });
+    tb.appendChild(body); box.appendChild(tb);
+    var hl = $('halLap'); hl.innerHTML = '';
+    hl.appendChild(el('span', { class: 'kecil', text: 'Menampilkan ' + (awal + 1) + '–' + (awal + tampil.length) + ' dari ' + rows.length }));
+    if (nHal > 1) {
+      var g = el('div', { class: 'hal-tombol' });
+      g.appendChild(el('button', { class: 'btn sek', disabled: f.hal <= 1, text: '‹ Sebelumnya', onclick: function () { f.hal--; isiLaporan(); } }));
+      g.appendChild(el('span', { class: 'kecil', text: 'Hal. ' + f.hal + ' / ' + nHal }));
+      g.appendChild(el('button', { class: 'btn sek', disabled: f.hal >= nHal, text: 'Berikutnya ›', onclick: function () { f.hal++; isiLaporan(); } }));
+      hl.appendChild(g);
+    }
+  }
+  /* dokumen lengkap untuk laporan: dari perangkat, atau diambil dari server bila belum ada */
+  function docLaporan(id) {
+    return DB.get('docs', id).then(function (d) {
+      if (d) return d;
+      return tarikServer(id, false).then(function () { return DB.get('docs', id); });
+    });
+  }
+  function cetakLaporan(id, tombol) {
+    if (tombol) { tombol.disabled = true; }
+    docLaporan(id).then(function (d) {
+      if (tombol) tombol.disabled = false;
+      if (!d) { toast('Data lengkap lokasi ini belum bisa diambil. Periksa koneksi lalu coba lagi.'); return; }
+      Rules.perbaruiSemua(d, { netral: d.lokasi.netral });
+      cetakHTML(laporanHTML(d), 'Laporan Survei ' + (d.lokasi.dusun || d.lokasi.nama || ''));
+    }, function (e) { if (tombol) tombol.disabled = false; toast('Gagal menyiapkan laporan: ' + e.message); });
+  }
+  function cetakHTML(html, judul, mendatar) {
+    var area = $('lapCetak'); area.innerHTML = html;
+    var gaya = document.createElement('style'); gaya.id = 'gayaLapCetak'; gaya.textContent = '@page{size:A4 ' + (mendatar ? 'landscape' : 'portrait') + ';margin:12mm 12mm 14mm 12mm}';
+    document.head.appendChild(gaya);
+    var judulLama = document.title; document.title = judul;
+    document.body.classList.add('cetak-lap');
+    var selesai = function () { document.body.classList.remove('cetak-lap'); document.title = judulLama; var g = $('gayaLapCetak'); if (g) g.remove(); window.removeEventListener('afterprint', selesai); };
+    window.addEventListener('afterprint', selesai);
+    var gb = area.querySelectorAll('img'), tunggu = [].map.call(gb, function (im) { return im.complete ? null : new Promise(function (ok) { im.onload = im.onerror = ok; }); }).filter(Boolean);
+    Promise.all(tunggu).then(function () { setTimeout(function () { window.print(); if (dalamPratinjau()) setTimeout(selesai, 500); }, 60); });
+  }
+  function h(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function kopLaporan() {
+    var K = CONFIG.KOP || {};
+    var baris = [K.baris1 || 'PT PLN (PERSERO)', K.baris2 || 'UNIT PELAKSANA PROYEK KETENAGALISTRIKAN', K.baris3 || 'UP2K PROVINSI JAWA TENGAH'];
+    return '<header class="lp-kop">' + (typeof LOGO_PLN !== 'undefined' ? '<img src="' + LOGO_PLN.url + '" alt="PLN">' : '') +
+      '<div><b>' + h(baris[0]) + '</b><b class="besar">' + h(baris[1]) + '</b><b class="besar">' + h(baris[2]) + '</b>' +
+      (K.alamat ? '<span>' + h(K.alamat) + '</span>' : '') + (K.kontak ? '<span>' + h(K.kontak) + '</span>' : '') + '</div></header>';
+  }
+  function tbl(kepala, baris, kelas) {
+    return '<table class="lp-t ' + (kelas || '') + '"><thead><tr>' + kepala.map(function (k) { return '<th' + (k.n ? ' class="n"' : '') + '>' + h(k.t || k) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      baris.map(function (r) { var ci = 0; return '<tr' + (r.kls ? ' class="' + r.kls + '"' : '') + '>' + (r.sel || r).map(function (c) { var i = ci; ci += c && c.span ? c.span : 1; return '<td' + (kepala[i] && kepala[i].n ? ' class="n"' : '') + (c && c.span ? ' colspan="' + c.span + '"' : '') + '>' + h(c && c.v !== undefined ? c.v : c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+  }
+  function laporanHTML(d) {
+    var l = d.lokasi, r = Rules.ringkasLokasi(d, MASTER), kt = Rules.keterangan(d, MASTER), rk = Rules.rekap(d, MASTER, 9999), val = Rules.validasi(d, MASTER);
+    var info = {}; (MASTER.kode || []).forEach(function (k) { info[k.k] = k; });
+    var pf = l.paraf || {}; if (typeof pf === 'string') { try { pf = JSON.parse(pf); } catch (e) { pf = {}; } }
+    var aktif = (d.tiang || []).filter(function (t) { return !t.dihapus; }), baru = aktif.filter(function (t) { return t.status_aset !== 'EKSISTING'; });
+    var rumah = (d.rumah || []).filter(function (x) { return !x.dihapus; }), calon = rumah.filter(function (x) { return x.status === 'CALON'; });
+    var va = calon.reduce(function (a, x) { return a + (Number(x.daya_va) || 0); }, 0);
+    var trafo = baru.filter(function (t) { return Number(t.trafo_kva) > 0; });
+    var gw = (d.gawang || []).filter(function (g) { return !g.dihapus; });
+    var awal = aktif.slice().sort(function (a, b) { return String(a.no).localeCompare(String(b.no), 'id', { numeric: true }); })[0];
+    var no = 0, sec = function (t) { no++; return '<h2>' + String.fromCharCode(64 + no) + '. ' + h(t) + '</h2>'; };
+    var o = kopLaporan();
+    o += '<div class="lp-judul"><h1>LAPORAN HASIL SURVEI LISTRIK PERDESAAN</h1><p>' + h(['Dusun ' + (l.dusun || l.nama || '-'), l.desa ? 'Desa ' + String(l.desa).replace(/^desa\s+/i, '') : '', [l.tahap, l.tahun].filter(Boolean).join(' ')].filter(Boolean).join(' · ')) + '</p></div>';
+    // A. data lokasi
+    var dua = function (pasang) { return '<table class="lp-kv">' + pasang.map(function (p) { return '<tr><th>' + h(p[0]) + '</th><td>' + h(p[1] || '-') + '</td><th>' + h(p[2]) + '</th><td>' + h(p[3] || '-') + '</td></tr>'; }).join('') + '</table>'; };
+    o += sec('Data lokasi dan petugas') + dua([
+      ['Dusun/Dukuh', l.dusun || l.nama, 'UP3', r.up3], ['Desa', l.desa, 'ULP', l.ulp], ['Kecamatan', l.kecamatan, 'Penyulang / GI', [l.penyulang, l.gi].filter(Boolean).join(' / ')],
+      ['Kabupaten', l.kabupaten, 'Jarak dari jaringan eksisting', l.jarak_eks_kms ? fmt(l.jarak_eks_kms, 3) + ' kms' : ''], ['Provinsi', r.provinsi, 'Tahap / tahun', [l.tahap, l.tahun].filter(Boolean).join(' / ')],
+      ['Kode desa', l.kode_desa, 'Sumber anggaran', l.anggaran], ['Koordinat tiang awal', awal ? fmt(awal.lat, 6) + ', ' + fmt(awal.lon, 6) : '', 'Status survei', STATUS[l.status] || l.status],
+      ['Nama surveyor', namaOrang(r.surveyor), 'Tanggal survei', tglPanjang(r.tgl_survei)], ['Drafter (digambar)', (pf.digambar && pf.digambar.nama) || '', 'Pemeriksa', (pf.diperiksa && pf.diperiksa.nama) || ''],
+      ['No. gambar', l.no_gambar || '', 'Terakhir diubah', tglPendek(l.updated_at) + (l.diubah_oleh ? ' oleh ' + namaOrang(l.diubah_oleh) : '')]
+    ]);
+    if (l.perihal) o += '<p class="lp-cat"><b>Perihal:</b> ' + h(l.perihal) + '</p>';
+    // B. rekap volume
+    var rute = kt.rute || {};
+    var vol = [
+      ['Jaringan Tegangan Menengah (JTM)', fmt(kt.jarakJTM, 0), 'ms', fmt(kt.jarakJTM / 1000, 3) + ' kms'],
+      ['   JTM 1 fasa / 3 fasa / UB', [rute.JTM1 || 0, rute.JTM3 || 0, (rute.UB1 || 0) + (rute.UB3 || 0)].map(function (x) { return fmt(x, 0); }).join(' / '), 'ms', ''],
+      ['Jaringan Tegangan Rendah (JTR)', fmt(kt.jarakJTR, 0), 'ms', fmt(kt.jarakJTR / 1000, 3) + ' kms'],
+      ['Trafo distribusi (baru)', trafo.length, 'unit', trafo.length ? trafo.map(function (t) { return t.no + ' ' + t.trafo_kva + ' kVA'; }).join(', ') : '-'],
+      ['Kapasitas gardu', fmt(r.gardu_kva, 0), 'kVA', ''],
+      ['Calon pelanggan', fmt(r.capel, 0), 'rumah', va ? 'daya ' + fmt(va, 0) + ' VA' : ''],
+      ['Rumah tercatat (calon + sudah berlistrik)', rumah.length, 'rumah', ''],
+      ['Tiang baru / eksisting', baru.length + ' / ' + (aktif.length - baru.length), 'batang', ''],
+      ['Jumlah gawang', gw.length, 'gawang', '']
+    ];
+    o += sec('Rekap hasil survei') + tbl(['Uraian', { t: 'Volume', n: 1 }, 'Satuan', 'Keterangan'], vol.map(function (x) { return [x[0], x[1], x[2], x[3]]; }));
+    // C. kebutuhan konstruksi dan material
+    var kons = rk.daftar.map(function (it, i) {
+      var b = it.k.replace(/ \((JTM|JTR)\)$/, ''), e = info[b] || {};
+      var urai = /^[CS]\d+-\d+/.test(b) ? 'Tiang beton ' + (it.n || b) : (e.d || e.g || '');
+      return [i + 1, it.k, urai, it.s, fmt(it.q, 0)];
+    });
+    kons.push(['', 'AAAC 70 mm²', 'Penghantar JTM (termasuk andongan dan jumper)', 'm', fmt(kt.totalA3C, 0)]);
+    if (kt.totalNFA2) kons.push(['', 'NFA2X-T 2x70+N70 mm²', 'Penghantar JTR LVTC (termasuk andongan dan jumper)', 'm', fmt(kt.totalNFA2, 0)]);
+    if (kt.nfa3) kons.push(['', 'NFA2X-T 3x70+N70 mm²', 'Penghantar JTR LVTC 3 fasa', 'm', fmt(kt.nfa3, 0)]);
+    o += sec('Kebutuhan konstruksi dan material') + tbl(['No', 'Kode', 'Uraian', 'Satuan', { t: 'Volume', n: 1 }], kons, 'lp-kecil');
+    // D. rincian MDU
+    var mdu = [['Tiang beton C14-350 daN + E', r.t14_350, 'btg'], ['Tiang beton C12-350 daN + E', r.t12_350, 'btg'], ['Tiang beton C12-200 daN + E', r.t12_200, 'btg'], ['Tiang beton C9-200 daN + E', r.t9_200, 'btg'],
+      ['Tiang ukuran lain', r.t_lain, 'btg'], ['Trafo 1 fasa CSP 50 kVA', r.trafo1, 'bh'], ['Trafo 3 fasa 50 kVA YNyn0 OD', r.trafo3, 'bh'], ['LVSB distribusi 3P 400 V 250 A 2 line', r.lvsb, 'unit'],
+      ['FCO polimer', r.fco, 'bh'], ['Lightning arrester polimer 21 kV 10 kA', r.la, 'bh'], ['Isolator tumpu 24 kV', r.tumpu, 'bh'], ['Isolator tarik 20 kV + dead end clamp 70–150 mm²', r.tarik, 'set'],
+      ['Penghantar AAAC 70 mm²', r.aaac_m, 'm'], ['Kabel NFA2X-T 3x70 + N70 mm² (LVTC)', r.nfa3_m, 'm'], ['Kabel NFA2X-T 2x70 + N70 mm² (LVTC)', r.nfa2_m, 'm'], ['Kabel NYY 1x70 mm² 0,6/1 kV', r.nyy_m, 'm']]
+      .filter(function (x) { return Number(x[1]) > 0; }).map(function (x, i) { return [i + 1, x[0], x[2], fmt(x[1], 0)]; });
+    o += sec('Rincian Material Distribusi Utama (MDU)') + (mdu.length ? tbl(['No', 'Material', 'Satuan', { t: 'Volume', n: 1 }], mdu) : '<p class="lp-cat">Belum ada MDU yang terhitung.</p>');
+    // E. RAB
+    var sg = r.seg || { JTM: [0, 0, 0], JTR: [0, 0, 0], GARDU: [0, 0, 0] }, nmSeg = { JTM: 'Jaringan Tegangan Menengah (JTM)', JTR: 'Jaringan Tegangan Rendah (JTR)', GARDU: 'Gardu distribusi' };
+    var jml = [0, 0, 0], rab = ['JTM', 'JTR', 'GARDU'].map(function (k) { var x = sg[k]; jml[0] += x[0]; jml[1] += x[1]; jml[2] += x[2]; return [nmSeg[k], rp(x[0]), rp(x[1]), rp(x[2]), rp(x[0] + x[1] + x[2])]; });
+    var sub = jml[0] + jml[1] + jml[2], slo = Math.round(sub * (r.slo_persen || 2.5) / 100), dpp = sub + slo, ppn = Math.round(dpp * 0.11);
+    rab.push({ kls: 'jml', sel: ['Jumlah', rp(jml[0]), rp(jml[1]), rp(jml[2]), rp(sub)] });
+    rab.push({ kls: 'sub', sel: [{ v: 'Biaya SLO (' + fmt(r.slo_persen || 2.5, 1) + '% x jumlah)', span: 4 }, rp(slo)] });
+    rab.push({ kls: 'jml', sel: [{ v: 'Total sebelum PPN', span: 4 }, rp(dpp)] });
+    rab.push({ kls: 'sub', sel: [{ v: 'PPN 11%', span: 4 }, rp(ppn)] });
+    rab.push({ kls: 'tot', sel: [{ v: 'TOTAL ESTIMASI RAB (termasuk PPN)', span: 4 }, rp(dpp + ppn)] });
+    o += sec('Kebutuhan biaya (RAB indikatif)') + '<table class="lp-t lp-rab"><thead><tr><th>Uraian</th><th class="n">MDU</th><th class="n">Hardware</th><th class="n">Jasa</th><th class="n">Jumlah</th></tr></thead><tbody>' +
+      rab.map(function (x) { var sel = x.sel || x; return '<tr' + (x.kls ? ' class="' + x.kls + '"' : '') + '>' + sel.map(function (c, i) { return '<td' + (c && c.span ? ' colspan="' + c.span + '"' : '') + (i > 0 || (c && c.span) ? ' class="n"' : '') + '>' + h(c && c.v !== undefined ? c.v : c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>' +
+      '<p class="lp-cat">Harga satuan dari Standar Konstruksi PRK 2019 (paket MDU, hardware, jasa). Tiang beton dihitung sebagai MDU. Angka ini estimasi dari data survei dan belum menggantikan RAB resmi.</p>';
+    // F. catatan
+    var err = val.filter(function (v) { return v.lv === 'err'; }), warn = val.filter(function (v) { return v.lv === 'warn'; });
+    o += sec('Catatan pemeriksaan data') + (val.length ? '<p class="lp-cat">' + err.length + ' perlu diperbaiki, ' + warn.length + ' perlu diperiksa, ' + (val.length - err.length - warn.length) + ' catatan.</p><ul class="lp-ul">' +
+      err.concat(warn).slice(0, 12).map(function (v) { return '<li class="' + v.lv + '">' + h(v.msg) + '</li>'; }).join('') + (err.length + warn.length > 12 ? '<li>... dan ' + (err.length + warn.length - 12) + ' lainnya</li>' : '') + '</ul>' : '<p class="lp-cat">Tidak ada catatan. Data lengkap.</p>') +
+      (l.keterangan ? '<p class="lp-cat"><b>Keterangan:</b> ' + h(l.keterangan) + '</p>' : '');
+    // tanda tangan
+    var ttd = [['Surveyor', namaOrang(r.surveyor), ''], ['Diperiksa', (pf.diperiksa && pf.diperiksa.nama) || '', (pf.diperiksa && pf.diperiksa.jabatan) || 'TL Konstruksi Lisdes'], ['Mengetahui', (pf.disetujui && pf.disetujui.nama) || '', (pf.disetujui && pf.disetujui.jabatan) || 'Manager UP2K']];
+    o += '<div class="lp-ttd"><p>' + h(l.kabupaten || '') + (l.kabupaten ? ', ' : '') + h(tglPanjang(new Date().toISOString().slice(0, 10))) + '</p><div>' +
+      ttd.map(function (t) { return '<section><span>' + h(t[0]) + ',</span><i>' + h(t[2]) + '</i><b>' + h(t[1] || '(.................................)') + '</b></section>'; }).join('') + '</div></div>';
+    o += '<footer class="lp-kaki">Dicetak dari Aplikasi Survei Lisdes UP2K Jateng · ' + h(new Date().toLocaleString('id-ID')) + '</footer>';
+    return '<article class="lp">' + o + '</article>';
+  }
+  function cetakRekapDaftar(rows) {
+    if (!rows.length) { toast('Tidak ada lokasi untuk dicetak.'); return; }
+    var t = [0, 0, 0, 0, 0];
+    var isi = rows.map(function (r, i) {
+      t[0] += Number(r.jtm_kms) || 0; t[1] += Number(r.jtr_kms) || 0; t[2] += Number(r.gardu_kva) || 0; t[3] += Number(r.capel) || 0; t[4] += Number(r.b_total) || 0;
+      return [i + 1, (r.nama || r.dusun || '') + (r.desa ? ', ' + r.desa : ''), r.kecamatan || '', r.up3 || '', namaOrang(r.surveyor), STATUS[r.status_survei] || r.status_survei || '', fmt(r.jtm_kms, 3), fmt(r.jtr_kms, 3), fmt(r.gardu_kva, 0), fmt(r.capel, 0), rp(r.b_total)];
+    });
+    isi.push({ kls: 'tot', sel: [{ v: 'TOTAL ' + rows.length + ' LOKASI', span: 6 }, fmt(t[0], 3), fmt(t[1], 3), fmt(t[2], 0), fmt(t[3], 0), rp(t[4])] });
+    var f = S.lap, sar = [f.up3 && 'UP3 ' + f.up3, f.surveyor && 'Surveyor ' + namaOrang(f.surveyor), f.status && STATUS[f.status], f.q && '"' + f.q + '"'].filter(Boolean).join(' · ');
+    var html = '<article class="lp">' + kopLaporan() + '<div class="lp-judul"><h1>REKAP LAPORAN HASIL SURVEI LISDES</h1><p>' + h(sar || 'Semua lokasi') + ' · per ' + h(tglPanjang(new Date().toISOString().slice(0, 10))) + '</p></div>' +
+      tbl(['No', 'Lokasi', 'Kecamatan', 'UP3', 'Surveyor', 'Status', { t: 'JTM (kms)', n: 1 }, { t: 'JTR (kms)', n: 1 }, { t: 'Gardu (kVA)', n: 1 }, { t: 'Capel', n: 1 }, { t: 'Estimasi RAB', n: 1 }], isi, 'lp-kecil') +
+      '<p class="lp-cat">Estimasi RAB sebelum PPN (MDU + hardware + jasa + SLO).</p><footer class="lp-kaki">Dicetak dari Aplikasi Survei Lisdes UP2K Jateng · ' + h(new Date().toLocaleString('id-ID')) + '</footer></article>';
+    cetakHTML(html, 'Rekap Laporan Survei Lisdes', true);
   }
   var WARNA_STATUS = { DRAF: '#e9b949', SURVEI_SELESAI: '#2bb3a0', DIGAMBAR: '#3f8fd2', DIPERIKSA: '#7a6fd6', DIKEMBALIKAN: '#e46a5e', DISETUJUI: '#1e7f4f' };
   /* ---------- Rekap Lokasi: Data Lokasi dan Rekap Material UP3 ---------- */
@@ -394,7 +600,8 @@
       if (f.up3 && String(r.up3 || '').toUpperCase() !== f.up3) return false;
       if (f.tahap && r.tahap !== f.tahap) return false;
       if (f.status && (r.status_survei || 'DRAF') !== f.status) return false;
-      if (q && [r.nama, r.dusun, r.desa, r.kecamatan, r.kabupaten, r.up3, r.ulp, r.penyulang].join(' ').toLowerCase().indexOf(q) < 0) return false;
+      if (f.surveyor && (r.surveyor || '') !== f.surveyor) return false;
+      if (q && [r.nama, r.dusun, r.desa, r.kecamatan, r.kabupaten, r.up3, r.ulp, r.penyulang, r.surveyor, r.drafter].join(' ').toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
   }
@@ -479,11 +686,12 @@
   }
   function ikon(d) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); var p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.appendChild(p); return s; }
   $('bKeRekap').addEventListener('click', function () { halamanRekap(); });
+  $('bKeLaporan').addEventListener('click', function () { halamanLaporan(); });
   function lokasiKosong(isi) {
     var now = Date.now(), ses = Sync.sesi() || {};
     return {
       lokasi: Object.assign({ id: uid('LOK'), nama: '', dusun: '', desa: '', kecamatan: '', kabupaten: '', ulp: '', up3: '', perihal: '',
-        status: 'DRAF', netral: 'tiang', material_default: 'BETON', dibuat_oleh: ses.email || '', created_at: now, updated_at: now }, isi || {}),
+        status: 'DRAF', netral: 'tiang', material_default: 'BETON', dibuat_oleh: ses.email || '', surveyor: ses.nama || '', tgl_survei: new Date().toISOString().slice(0, 10), created_at: now, updated_at: now }, isi || {}),
       tiang: [], gawang: []
     };
   }
@@ -1527,6 +1735,7 @@
       if (!o.area) inp.value = l[k] === undefined || l[k] === null ? '' : l[k];
       return el('label', {}, [label, inp]);
     }
+    f.appendChild(el('div', { class: 'baris2' }, [isian('surveyor', 'Nama surveyor', { attr: { placeholder: 'Nama petugas survei' } }), isian('tgl_survei', 'Tanggal survei', { attr: { type: 'date' } })]));
     f.appendChild(el('div', { class: 'baris2' }, [isian('tahap', 'Tahap', { attr: { list: 'dlTahap', placeholder: 'TAHAP 4' } }), isian('tahun', 'Tahun roadmap', { angka: true, attr: { type: 'number', placeholder: '2026' } })]));
     f.appendChild(el('div', { class: 'baris2' }, [
       el('label', {}, ['Status realisasi', opsi(el('select', { disabled: disA, onchange: function () { ubah('status_realisasi', this.value); } }), l.status_realisasi || '', [['', '-'], ['Belum Realisasi', 'Belum Realisasi'], ['Proses Konstruksi', 'Proses Konstruksi'], ['Sudah Realisasi', 'Sudah Realisasi'], ['Batal', 'Batal']])]),
