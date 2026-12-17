@@ -1507,13 +1507,35 @@
     var kons = el('div', { class: 'kons' });
     var saranSemua = Rules.saran(t, idx, { netral: S.doc.lokasi.netral });
     var tampil = (t.kons || []).slice();
-    (t.kons_off || []).forEach(function (k) { var s = saranSemua.filter(function (x) { return x.k === k; })[0]; if (s) tampil.push(Object.assign({}, s, { off: true })); });
+    // saran yang ditolak ditampilkan (bisa dicentang lagi), kecuali kodenya sudah diganti versi manual
+    (t.kons_off || []).forEach(function (k) { if (tampil.some(function (x) { return x.k === k; })) return; var s = saranSemua.filter(function (x) { return x.k === k; })[0]; if (s) tampil.push(Object.assign({}, s, { off: true })); });
     if (!tampil.length) kons.appendChild(el('div', { class: 'kons-item' }, [el('span'), el('span', { class: 'kecil', text: 'Hubungkan tiang dengan gawang agar muncul saran.' }), el('span')]));
     saranSemua.filter(function (x) { return x.src === 'INFO'; }).forEach(function (x) { kons.appendChild(el('div', { class: 'kons-info', text: x.why })); });
+    // paket schoor: CE1-2/SE1-2 + F1-2 + CM2-12A/SM2-12A selalu berjumlah sama
+    function namaPaket() { var besi = t.material === 'BESI'; return (besi ? 'SE1-2' : 'CE1-2') + ', F1-2, dan ' + (besi ? 'SM2-12A' : 'CM2-12A'); }
+    function jmlSchoor() { return Math.max.apply(null, [0].concat((t.kons || []).filter(function (x) { return /^(CE|SE)\d/.test(x.k); }).map(function (x) { return Number(x.q) || 0; }))); }
+    function aturPaketSchoor(n) {
+      var besi = t.material === 'BESI', guyAda = (t.kons || []).filter(function (x) { return /^(CE|SE)\d/.test(x.k); })[0];
+      var kode = [guyAda ? guyAda.k : (besi ? 'SE1-2' : 'CE1-2'), 'F1-2', besi ? 'SM2-12A' : 'CM2-12A'];
+      var saranK = saranSemua.filter(function (x) { return Rules.paketSchoor(x.k); }).map(function (x) { return x.k; });
+      t.kons = (t.kons || []).filter(function (x) { return !Rules.paketSchoor(x.k); });
+      t.kons_off = (t.kons_off || []).filter(function (k) { return !Rules.paketSchoor(k); }).concat(saranK);
+      if (n > 0) kode.forEach(function (k, i) { t.kons.push({ k: k, q: n, src: 'MANUAL', why: ['paket schoor (guy)', 'paket schoor (anchor)', 'paket schoor (grounding schoor)'][i] + ', diubah manual' }); });
+    }
+    function konfirmasiPaket(n) {
+      return confirm('Schoor adalah satu paket: ' + namaPaket() + '.\n\n' + (n > 0 ? 'Jumlah ketiganya akan disamakan menjadi ' + n + ' set.' : 'Ketiganya akan dihapus dari tiang ini.') + '\nGambar ABD menampilkan ' + n + ' simbol schoor.\n\nLanjutkan?');
+    }
     tampil.forEach(function (it) {
       var cb = el('input', { type: 'checkbox', disabled: dis, 'aria-label': 'Pakai ' + it.k });
       cb.checked = !it.off;
       cb.addEventListener('change', function () {
+        if (Rules.paketSchoor(it.k)) {
+          var nCb = cb.checked ? Math.max(1, Number(it.q) || 1) : 0;
+          if (!konfirmasiPaket(nCb)) { cb.checked = !cb.checked; return; }
+          if (nCb) { t.kons_off = (t.kons_off || []).filter(function (k) { return !Rules.paketSchoor(k); }); t.kons = (t.kons || []).filter(function (x) { return !(x.src === 'MANUAL' && Rules.paketSchoor(x.k)); }); }
+          else aturPaketSchoor(0);
+          ubah('updated_at', Date.now(), true); return;
+        }
         if (it.src === 'MANUAL') { t.kons = t.kons.filter(function (x) { return !(x.src === 'MANUAL' && x.k === it.k); }); }
         else { t.kons_off = t.kons_off || []; if (cb.checked) t.kons_off = t.kons_off.filter(function (k) { return k !== it.k; }); else t.kons_off.push(it.k); }
         ubah('updated_at', Date.now(), true);
@@ -1521,6 +1543,10 @@
       var q = el('input', { type: 'number', min: 0, step: 1, value: it.q, disabled: dis || it.off, 'aria-label': 'Jumlah ' + it.k });
       q.addEventListener('change', function () {
         var v = Math.max(0, Number(q.value) || 0);
+        if (Rules.paketSchoor(it.k)) {
+          if (!konfirmasiPaket(v)) { q.value = it.q; return; }
+          aturPaketSchoor(v); ubah('updated_at', Date.now(), true); return;
+        }
         t.kons = t.kons.filter(function (x) { return x.k !== it.k; });
         if (it.src !== 'MANUAL') { t.kons_off = (t.kons_off || []).concat([it.k]); }
         if (v > 0) t.kons.push({ k: it.k, q: v, src: 'MANUAL', why: 'diubah manual' });
@@ -1540,6 +1566,11 @@
         var ada = MASTER.kode.some(function (x) { return x.k.toUpperCase() === k; }) || MASTER.tiang.some(function (x) { return x.k === k; });
         if (!ada) { toast('Kode ' + k + ' tidak ada di master. Pilih dari daftar.'); return; }
         var asli = (MASTER.kode.filter(function (x) { return x.k.toUpperCase() === k; })[0] || {}).k || k;
+        if (Rules.paketSchoor(asli)) {
+          var nBaru = jmlSchoor() + 1;
+          if (!konfirmasiPaket(nBaru)) return;
+          aturPaketSchoor(nBaru); inp.value = ''; ubah('updated_at', Date.now(), true); return;
+        }
         t.kons = (t.kons || []).filter(function (x) { return x.k !== asli; }).concat([{ k: asli, q: 1, src: 'MANUAL', why: 'ditambah manual' }]);
         ubah('updated_at', Date.now(), true);
       } });

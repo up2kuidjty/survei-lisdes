@@ -293,7 +293,23 @@ var Rules = (function () {
     var s = saran(t, idx, opsi).filter(function (x) { return x.src !== 'INFO' && off.indexOf(x.k) < 0; });
     var mk = manual.map(function (x) { return x.k; });
     s = s.filter(function (x) { return mk.indexOf(x.k) < 0; });
-    return s.concat(manual);
+    return seragamkanSchoor(s.concat(manual), t);
+  }
+  /* satu paket schoor = guy (CE1-2/SE1-2) + anchor F1-2 + grounding CM2-12A/SM2-12A: jumlah ketiganya selalu sama */
+  var RE_GUY = /^(CE|SE)\d/, RE_ANCHOR = /^F1-2$/, RE_GND = /^(CM|SM)2-12A$/;
+  function paketSchoor(k) { return RE_GUY.test(k) || RE_ANCHOR.test(k) || RE_GND.test(k); }
+  function seragamkanSchoor(kons, t) {
+    var guy = kons.filter(function (x) { return RE_GUY.test(x.k); }), anc = kons.filter(function (x) { return RE_ANCHOR.test(x.k); }), gnd = kons.filter(function (x) { return RE_GND.test(x.k); });
+    function jml(a) { return a.reduce(function (n, x) { return n + (Number(x.q) || 0); }, 0); }
+    var n = Math.max(jml(guy), jml(anc), jml(gnd));
+    if (!n || (jml(guy) === n && jml(anc) === n && jml(gnd) === n)) return kons;
+    var besi = t && t.material === 'BESI', src = kons.filter(function (x) { return paketSchoor(x.k); }).some(function (x) { return x.src === 'MANUAL'; }) ? 'MANUAL' : 'SARAN';
+    var kGuy = guy.length ? guy[0].k : (besi ? 'SE1-2' : 'CE1-2'), kGnd = gnd.length ? gnd[0].k : (besi ? 'SM2-12A' : 'CM2-12A');
+    var sisa = kons.filter(function (x) { return !paketSchoor(x.k); });
+    return sisa.concat([
+      { k: kGuy, q: n, src: src, why: 'paket schoor (guy)', bs: 107 },
+      { k: 'F1-2', q: n, src: src, why: 'paket schoor (anchor)', bs: 115 },
+      { k: kGnd, q: n, src: src, why: 'paket schoor (grounding schoor)' }]);
   }
 
   function perbaruiSemua(data, opsi) {
@@ -720,7 +736,7 @@ var Rules = (function () {
   }
 
   return {
-    JENIS: JENIS, KONDUKTOR: KONDUKTOR, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
+    JENIS: JENIS, KONDUKTOR: KONDUKTOR, paketSchoor: paketSchoor, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
     indeks: indeks, analisisTiang: analisisTiang, saran: saran, gabung: gabung, perbaruiSemua: perbaruiSemua,
     rekap: rekap, keterangan: keterangan, validasi: validasi, rab: rab, geojson: geojson,
     gabungData: gabungData, tandaTangan: tandaTangan, waktu: waktu,
