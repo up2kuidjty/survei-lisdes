@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#5a3ff0">
 <title>Survei Lisdes UP2K Jateng</title>
-<meta name="claude:search" content="Prototipe aplikasi survei jaringan listrik perdesaan untuk ponsel dan web: menandai tiang dengan GPS atau peta, membentuk gawang, menyarankan kode konstruksi menurut buku saku, dan merekap Bongkar Pasang serta Keterangan Tambahan as-built. Tampilan dasbor bertema teal dengan sidebar di web dan kartu serta tombol besar di ponsel. Mirip aplikasi survei lapangan atau pencatat aset jaringan.">
+<meta name="claude:search" content="Aplikasi survei jaringan listrik perdesaan untuk ponsel dan web: menandai tiang dengan GPS atau peta, membentuk gawang, menyarankan kode konstruksi menurut buku saku, dan merekap Bongkar Pasang serta Keterangan Tambahan as-built. Tampilan dasbor bertema teal dengan sidebar di web dan kartu serta tombol besar di ponsel. Mirip aplikasi survei lapangan atau pencatat aset jaringan.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -47,10 +47,11 @@
       </svg>
     </div>
     <h1>Survei Lisdes</h1>
-    <p>Tandai tiang di lapangan, dapatkan saran konstruksi sesuai Buku Saku Lisdes, lalu rekap Bongkar Pasang dan Keterangan Tambahan as-built.</p>
+    <p>Tandai tiang di lapangan, dapatkan saran konstruksi sesuai Standar Konstruksi Jateng, lalu rekap Bongkar Pasang dan Keterangan Tambahan as-built.</p>
     <div id="gBtn" class="gbtn"></div>
-    <button id="bDemo" class="btn besar">Coba mode demo</button>
-    <p class="kecil">Prototipe tahap 1. Data mode demo hanya tersimpan di perangkat ini.</p>
+    <div id="belumTerhubung" class="kotak-galat" hidden></div>
+    <button id="bDemo" class="btn besar" hidden>Mode pengembang (localhost)</button>
+    <p class="kecil">Masuk dengan akun Google yang sudah didaftarkan admin.</p>
   </section>
 </main>
 
@@ -73,7 +74,7 @@
       <div class="aksi-atas">
         <button id="bKeRekap" class="btn sek">Rekap Lokasi</button>
         <button id="bKeLaporan" class="btn sek">Laporan</button>
-        <button id="bContoh" class="btn sek">Muat contoh</button>
+        <button id="bContoh" class="btn sek" hidden>Muat contoh</button>
         <button id="bBaru" class="btn">+ Lokasi baru</button>
       </div>
     </div>
@@ -160,6 +161,7 @@
 
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="config.js"></script>
+<script src="bawaan.js"></script>
 <script src="master.js"></script>
 <script src="rules.js"></script>
 <script src="vendor/qrcode/qrcode.js"></script>

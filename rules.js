@@ -410,6 +410,11 @@ var Rules = (function () {
       if (!an.derajat) out.push({ lv: 'warn', id: id, msg: nama + ': tiang belum terhubung ke gawang' });
       if (t.status_aset !== 'EKSISTING' && !(t.kons || []).some(function (x) { return /^[CS]\d+-\d+/.test(x.k); }))
         out.push({ lv: 'err', id: id, msg: nama + ': jenis tiang belum ada di konstruksi' });
+      // satu set schoor = CE1-2/SE1-2 + F1-2 + CM2-12A/SM2-12A; jumlahnya harus sama supaya gambar dan RAB cocok
+      var nSG = 0, nSF = 0, nSA = 0;
+      (t.kons || []).forEach(function (x) { var q = Number(x.q) || 0; if (/^(CE|SE)\d/.test(x.k)) nSG += q; else if (/^F1-/.test(x.k)) nSF += q; else if (/^(CM|SM)2-12A/.test(x.k)) nSA += q; });
+      if ((nSG || nSF || nSA) && !(nSG === nSF && nSF === nSA))
+        out.push({ lv: 'warn', id: id, msg: nama + ': jumlah schoor tidak seragam (guy ' + nSG + ', anchor F1-2 ' + nSF + ', CM2-12A ' + nSA + '); gambar memakai ' + Math.max(nSG, nSF) + ' schoor' });
       if (Number(t.akurasi) > (K.gps_akurasi_maks || 15))
         out.push({ lv: 'warn', id: id, msg: nama + ': akurasi GPS ' + Math.round(t.akurasi) + ' m melebihi batas ' + (K.gps_akurasi_maks || 15) + ' m' });
       if (an.jtm && an.jtm.d === 1 && !(t.kons || []).some(function (x) { return /^(C|S)A5|^A6-N|^(C|S)A6|^(C|S)C[578]|^(C|S)B/.test(x.k); }) && t.status_aset !== 'EKSISTING')

@@ -520,3 +520,7 @@ table{border-collapse:collapse;width:100%}
 .bar-unduh i{display:block;height:100%;width:0;background:var(--gradasi);transition:width .2s}
 .unduh-peta .btn{align-self:flex-start}
 @media (min-width:900px){ .gps-chip{top:72px} .fab-luring{top:66px} .unduh-peta{left:auto;width:360px;top:124px} }
+
+/* login: peringatan konfigurasi server belum diisi */
+.kotak-galat { background: #fff4f4; color: #8a1f1f; border: 1px solid #f3b9b9; border-radius: 14px; padding: 12px 14px; text-align: left; font-size: 14px; line-height: 1.45; max-width: 420px; margin: 6px auto; }
+.kotak-galat p { margin: 4px 0 0; }

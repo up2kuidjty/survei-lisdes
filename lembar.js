@@ -85,7 +85,7 @@ var Lembar = (function () {
     var L = Math.hypot(arahX, arahY) || 1, ux = arahX / L, uy = arahY / L;
     var x2 = p.x + ux * 26, y2 = p.y + uy * 26, px = -uy, py = ux;
     return l(p.x + ux * 7, p.y + uy * 7, x2, y2, { stroke: warna, sw: 1.4 }) +
-      '<path d="M' + x2.toFixed(1) + ' ' + y2.toFixed(1) + 'L' + (x2 - ux * 7 + px * 3.5).toFixed(1) + ' ' + (y2 - uy * 7 + py * 3.5).toFixed(1) + 'L' + (x2 - ux * 7 - px * 3.5).toFixed(1) + ' ' + (y2 - uy * 7 - py * 3.5).toFixed(1) + 'Z" fill="' + warna + '"/>';
+      '<path class="sch" d="M' + x2.toFixed(1) + ' ' + y2.toFixed(1) + 'L' + (x2 - ux * 7 + px * 3.5).toFixed(1) + ' ' + (y2 - uy * 7 + py * 3.5).toFixed(1) + 'L' + (x2 - ux * 7 - px * 3.5).toFixed(1) + ' ' + (y2 - uy * 7 - py * 3.5).toFixed(1) + 'Z" fill="' + warna + '"/>';
   }
 
   /* ---------- proyeksi dan penempatan kotak konstruksi ---------- */
@@ -143,6 +143,10 @@ var Lembar = (function () {
       for (var m = 0; m < terpakai.length; m++) if (tumpang(bx, terpakai[m], 4)) skor += 200;
       for (var q = 0; q < titik.length; q++) if (tumpang(bx, { x: titik[q].x - 8, y: titik[q].y - 8, w: 16, h: 16 })) skor += 120;
       for (var g = 0; g < ruas.length; g++) if (potongGaris(bx, ruas[g])) skor += 60;
+      if (item.sch && item.sch.length) { // garis penunjuk kotak jangan berimpit dengan panah schoor
+        var tpk = titikTepi(bx, item.p), aL = Math.atan2(tpk.y - item.p.y, tpk.x - item.p.x);
+        item.sch.forEach(function (dv) { var dA = Math.abs(Math.atan2(Math.sin(aL - Math.atan2(dv.y, dv.x)), Math.cos(aL - Math.atan2(dv.y, dv.x)))); if (dA < 20 * Math.PI / 180) skor += 80; });
+      }
       if (skor < skorBest) { skorBest = skor; best = bx; }
       if (skor < 6) break cari;
     }
@@ -246,13 +250,38 @@ var Lembar = (function () {
       if (s.gw.status_aset !== 'EKSISTING' && !hantu[s.gw.ke]) g += t(x, y, Rules.panjangPakai(s.gw), { size: +fPj.toFixed(1), bold: true, anchor: 'middle', fill: MERAH });
     });
     // schoor dan simbol tiang
+    var arahSch = {};
     ts.forEach(function (tg) {
       var p = P[tg.id], adj = idx.adj[tg.id] || [], sx = 0, sy = 0;
       adj.forEach(function (x) { var q = P[x.lain.id]; if (!q) return; var d = Math.hypot(q.x - p.x, q.y - p.y) || 1; sx += (q.x - p.x) / d; sy += (q.y - p.y) / d; });
-      var schoor = (tg.kons || []).some(function (k) { return /^(CE|SE)\d/.test(k.k); });
-      if (schoor && adj.length && P[adj[0].lain.id]) {
-        if (Math.hypot(sx, sy) < 0.2) { var q0 = P[adj[0].lain.id]; sx = -(q0.y - p.y); sy = q0.x - p.x; } // tarikan seimbang: tegak lurus
-        g += panahSchoor(p, -sx, -sy, tg.status_aset === 'EKSISTING' ? '#111' : MERAH);
+      // jumlah simbol schoor = jumlah set schoor di volume konstruksi (saran aturan atau tambahan manual surveyor)
+      // satu set schoor = guy (CE/SE) + anchor (F1-2); bila volume hasil edit tidak sama, gambar mengikuti yang terbanyak
+      function jml(re) { return (tg.kons || []).reduce(function (n, k) { return n + (re.test(k.k) ? (Number(k.q) || 0) : 0); }, 0); }
+      var nSch = Math.max(jml(/^(CE|SE)\d/), jml(/^F1-/));
+      var arahK = adj.map(function (x) { var q = P[x.lain.id]; if (!q) return null; var d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return { x: (q.x - p.x) / d, y: (q.y - p.y) / d }; }).filter(Boolean);
+      if (nSch > 0 && arahK.length) {
+        var wS = tg.status_aset === 'EKSISTING' ? '#111' : MERAH;
+        if (Math.hypot(sx, sy) < 0.2) { sx = -arahK[0].y; sy = arahK[0].x; } // tarikan seimbang: tegak lurus
+        var dirs = [];
+        if (nSch === 1) dirs.push({ x: -sx, y: -sy });
+        else if (arahK.length >= nSch) {
+          // tiap schoor segaris dengan satu penghantar, menahan tarikannya (berlawanan arah penghantar)
+          // pilih penghantar yang paling searah dengan tarikan total (cabang atau sisi belokan), bukan pasangan lurus yang saling meniadakan
+          var urutK = arahK.slice().sort(function (u, v) { return (v.x * sx + v.y * sy) - (u.x * sx + u.y * sy); });
+          for (var iS = 0; iS < nSch; iS++) dirs.push({ x: -urutK[iS].x, y: -urutK[iS].y });
+        } else {
+          // lebih banyak schoor daripada penghantar (ujung atau tambahan manual): disebar di sekitar arah resultan
+          var aB = Math.atan2(-sy, -sx), sebar = 28 * Math.PI / 180;
+          for (var jS = 0; jS < nSch; jS++) { var aS = aB + (jS - (nSch - 1) / 2) * sebar; dirs.push({ x: Math.cos(aS), y: Math.sin(aS) }); }
+        }
+        arahSch[tg.id] = dirs;
+        dirs.forEach(function (dv) {
+          g += panahSchoor(p, dv.x, dv.y, wS);
+          // area panah menjadi penghalang: kotak konstruksi tidak boleh menutupinya
+          var L = Math.hypot(dv.x, dv.y) || 1, ux = dv.x / L, uy = dv.y / L;
+          for (var tS = 10; tS <= 26; tS += 8) label.push({ x: p.x + ux * tS - 5, y: p.y + uy * tS - 5, w: 10, h: 10, schoor: true });
+          ruas.push({ a: { x: p.x + ux * 7, y: p.y + uy * 7 }, b: { x: p.x + ux * 28, y: p.y + uy * 28 }, bantu: true });
+        });
       }
     });
     rumah.forEach(function (rm) { // rumah tangga: kotak oranye berbingkai kuning
@@ -294,7 +323,7 @@ var Lembar = (function () {
       if (!baris.length) return;
       var p = P[tg.id];
       var lebar = Math.max.apply(null, baris.map(function (s) { return s.length; })) * fKons * 0.6 + 12, tinggi = baris.length * bKons + 8;
-      var bx = tempatkanKotak({ p: p, w: lebar, h: tinggi, arah: arahLuar(tg) }, terpakai, titik, ruas, PETA);
+      var bx = tempatkanKotak({ p: p, w: lebar, h: tinggi, arah: arahLuar(tg), sch: arahSch[tg.id] }, terpakai, titik, ruas, PETA);
       if (bx.skor >= 200) tabrak++;
       terpakai.push(bx);
       var tp = titikTepi(bx, p);

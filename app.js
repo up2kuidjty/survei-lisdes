@@ -1,5 +1,5 @@
 /*
- * app.js — tampilan dan alur kerja PWA Survei Lisdes (prototipe tahap 1).
+ * app.js — tampilan dan alur kerja PWA Survei Lisdes (versi 1.0).
  * Bergantung pada: Leaflet, CONFIG, MASTER, Rules, DB, Sync.
  */
 (function () {
@@ -166,7 +166,15 @@
   /* ---------- login ---------- */
   function halamanLogin() {
     show('vLogin'); $('hJudul').textContent = CONFIG.APP_NAME; $('hSub').textContent = 'PLN UP2K Jateng';
-    Sync.pasangTombolGoogle($('gBtn'), function () { beranda(); Sync.kirim(); }, function (e) { toast('Login gagal: ' + e.message); });
+    var bt = $('belumTerhubung');
+    if (!CONFIG.TERHUBUNG) {
+      bt.hidden = false; bt.textContent = '';
+      bt.appendChild(el('b', { text: 'Aplikasi belum terhubung ke server.' }));
+      bt.appendChild(el('p', { text: 'Admin: isi API_URL dan GOOGLE_CLIENT_ID di file config.js pada repositori GitHub Pages, lalu buka ulang aplikasi. ' +
+        'Kosong saat ini: ' + [!CONFIG.API_URL ? 'API_URL' : '', !CONFIG.GOOGLE_CLIENT_ID ? 'GOOGLE_CLIENT_ID' : ''].filter(Boolean).join(' dan ') + '.' }));
+    } else bt.hidden = true;
+    $('bDemo').hidden = !CONFIG.MODE_PENGEMBANG;
+    Sync.pasangTombolGoogle($('gBtn'), function () { beranda(); Sync.kirim(); tawarkanDataUji(); }, function (e) { toast('Login gagal: ' + e.message); });
     var lama = Sync.sesi && Sync.sesi();
     if (lama && lama.kedaluwarsa) {
       // sudah pernah login: boleh lanjut bekerja tanpa sinyal, login ulang hanya untuk mengirim data
@@ -177,7 +185,31 @@
     }
     if (!navigator.onLine) toast(lama ? 'Tidak ada sinyal. Login ulang perlu internet; Anda tetap bisa lanjut bekerja.' : 'Tidak ada sinyal. Login pertama kali perlu internet sekali, setelah itu aplikasi bisa dipakai tanpa sinyal.');
   }
-  $('bDemo').addEventListener('click', function () { Sync.loginDemo().then(beranda); });
+  $('bDemo').addEventListener('click', function () { Sync.loginDemo().then(beranda, function (e) { toast(e.message); }); });
+  $('bContoh').hidden = !CONFIG.MODE_PENGEMBANG;
+
+  /* lokasi yang dibuat saat uji coba mode demo belum pernah terkirim: tawarkan kirim ke server atas nama akun ini */
+  function tawarkanDataUji() {
+    var ses = Sync.sesi(); if (!ses || ses.demo) return;
+    semuaDoc().then(function (dd) {
+      var uji = dd.filter(function (d) { var l = d.lokasi; return !l.server_rev && (!l.dibuat_oleh || l.dibuat_oleh === 'demo@perangkat') && l.perihal !== 'Contoh data rekaan untuk mencoba aplikasi'; });
+      var contohSaja = dd.filter(function (d) { return d.lokasi.perihal === 'Contoh data rekaan untuk mencoba aplikasi' && !d.lokasi.server_rev; });
+      var tugas = Promise.all(contohSaja.map(function (d) { return DB.del('docs', d.lokasi.id); }));
+      if (!uji.length) return tugas.then(function () { if (contohSaja.length) beranda(); });
+      var nama = uji.map(function (d) { return d.lokasi.nama || d.lokasi.dusun || d.lokasi.id; }).slice(0, 5).join(', ') + (uji.length > 5 ? ', ...' : '');
+      return tugas.then(function () {
+        if (confirm('Ada ' + uji.length + ' lokasi dari masa uji coba yang hanya tersimpan di perangkat ini:\n' + nama +
+          '\n\nKirim ke server atas nama ' + ses.email + '?\nOK = kirim, Batal = biarkan di perangkat (bisa dihapus manual).')) {
+          return Promise.all(uji.map(function (d) {
+            d.lokasi.dibuat_oleh = ses.email;
+            if (!d.lokasi.surveyor || d.lokasi.surveyor === 'Mode demo') d.lokasi.surveyor = ses.nama;
+            d.lokasi.updated_at = Date.now();
+            return simpan(d);
+          })).then(function () { Sync.kirim(); toast(uji.length + ' lokasi masuk antrean kirim.'); beranda(); });
+        }
+      });
+    });
+  }
 
   /* ---------- beranda ---------- */
   function semuaDoc() { return DB.all('docs').then(function (d) { return (d || []).sort(function (a, b) { return (b.lokasi.updated_at || 0) - (a.lokasi.updated_at || 0); }); }); }
@@ -2152,7 +2184,7 @@
       return Sync.muatSesi();
     }).then(function (s) {
       tampilStatus(Sync.status());
-      if (s) { beranda(); Sync.kirim(); } else halamanLogin();
+      if (s) { beranda(); Sync.kirim(); if (!s.demo) tawarkanDataUji(); } else halamanLogin();
     });
   }
   mulai();

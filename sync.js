@@ -7,7 +7,8 @@ var Sync = (function () {
   'use strict';
   var sesi = null, sedang = false, pendengar = [];
 
-  function modeDemo() { return !CONFIG.API_URL || (sesi && sesi.demo); }
+  // versi final: mode demo hanya ada di localhost untuk pengembangan
+  function modeDemo() { return !!CONFIG.MODE_PENGEMBANG && (!CONFIG.API_URL || !!(sesi && sesi.demo)); }
   function onStatus(fn) { pendengar.push(fn); }
   function kabar(s) { pendengar.forEach(function (fn) { try { fn(s); } catch (e) {} }); }
 
@@ -41,6 +42,8 @@ var Sync = (function () {
   function muatSesi() {
     return DB.get('meta', 'sesi').then(function (s) {
       // sesi yang habis masa berlakunya tetap dipakai untuk bekerja tanpa sinyal; kirim data menunggu login ulang
+      // sesi mode demo lama (dari uji coba) tidak berlaku di situs publik: hapus, wajib login Google
+      if (s && s.demo && !CONFIG.MODE_PENGEMBANG) { sesi = null; return DB.del('meta', 'sesi').then(function () { return null; }); }
       if (s && s.exp && s.exp < Date.now() && !s.demo) s.kedaluwarsa = true;
       sesi = s || null; return sesi;
     });
@@ -49,6 +52,7 @@ var Sync = (function () {
   function keluar() { sesi = null; return DB.del('meta', 'sesi'); }
 
   function loginDemo() {
+    if (!CONFIG.MODE_PENGEMBANG) return Promise.reject(new Error('Mode demo tidak tersedia.'));
     return simpanSesi({ demo: true, email: 'demo@perangkat', nama: 'Mode demo', peran: 'ADMIN', exp: 0 });
   }
   function loginGoogle(idToken) {
@@ -57,7 +61,7 @@ var Sync = (function () {
     });
   }
   function pasangTombolGoogle(el, sukses, gagal) {
-    if (!CONFIG.GOOGLE_CLIENT_ID || !CONFIG.API_URL) { el.textContent = 'Login Google aktif setelah API_URL dan GOOGLE_CLIENT_ID diisi di config.js.'; return; }
+    if (!CONFIG.GOOGLE_CLIENT_ID || !CONFIG.API_URL) { el.textContent = ''; return; }
     var s = document.createElement('script');
     s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
     s.onload = function () {
