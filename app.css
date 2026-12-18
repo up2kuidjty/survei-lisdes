@@ -524,3 +524,55 @@ table{border-collapse:collapse;width:100%}
 /* login: peringatan konfigurasi server belum diisi */
 .kotak-galat { background: #fff4f4; color: #8a1f1f; border: 1px solid #f3b9b9; border-radius: 14px; padding: 12px 14px; text-align: left; font-size: 14px; line-height: 1.45; max-width: 420px; margin: 6px auto; }
 .kotak-galat p { margin: 4px 0 0; }
+
+/* ---------- RAB dan Harga Satuan ---------- */
+.chip-hss{display:inline-flex;align-items:center;gap:6px;border:1px solid #dcd8fb;background:#fff;border-radius:12px;padding:8px 12px;font-size:13.5px;color:var(--abu)}
+.chip-hss b{color:var(--tinta)}
+.chip-hss a{color:var(--t8);font-weight:600}
+.pil-rab{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.pil-rab.hijau{background:#e6f6ee;color:#11643c}
+.pil-rab.kuning{background:#fff4e0;color:#8a4b00}
+.pil-rab.merah{background:#fdecec;color:#9b1c1c}
+.pil-rab.abu{background:#f0f1f6;color:#4b4f63}
+.tabel-rab .btn{min-height:40px;padding:0 14px;border-radius:12px;white-space:nowrap}
+.catatan-rab{margin:12px 2px 0}
+.sheet-isi.lebar{max-width:820px}
+.panel-rab h3,.form h3{font-size:15px;margin:18px 0 8px}
+.judul-sheet{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.judul-sheet .tutup{min-width:44px;min-height:44px;border:0;background:var(--panel);border-radius:12px;font-size:24px;line-height:1;color:var(--abu);cursor:pointer}
+.grid-rab{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.periksa-rab{display:flex;flex-direction:column;gap:8px}
+.kotak-periksa{display:flex;flex-direction:column;gap:4px;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.5}
+.kotak-periksa b{font-size:14px}
+.kotak-periksa.kuning{background:#fff7e8;color:#4b3a1c}.kotak-periksa.kuning b{color:#7a4300}
+.kotak-periksa.merah{background:#fdecec;color:#5c1d1d}.kotak-periksa.merah b{color:#9b1c1c}
+.kotak-periksa.biru{background:#f1f6ff;color:#23345c}.kotak-periksa.biru b{color:#1d3f8a}
+.kotak-periksa.hijau{background:#eef8f2;color:#1f4a33}.kotak-periksa.hijau b{color:#11643c}
+#isiHss>.kotak-periksa{margin-bottom:12px}
+.tabel-biaya td{padding:9px 12px}
+.tabel-biaya tr.tebal td{font-weight:650}
+.tabel-biaya tr.total td{font-weight:750;background:var(--mint-s)}
+.tabel-volume td{padding:7px 12px;font-size:13.5px}
+.aksi-bawah{position:sticky;bottom:-16px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;background:#fff;padding:12px 0;margin-top:16px;border-top:1px solid var(--garis)}
+.versi-hss{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.kartu-versi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:56px;padding:10px 14px;border:1px solid var(--garis);border-radius:14px;background:#fff;cursor:pointer;max-width:340px}
+.kartu-versi b{font-size:14px;color:var(--tinta)}
+.kartu-versi.dipilih{border:2px solid var(--t8);padding:9px 13px}
+.kartu-versi.aktif b{color:var(--t8)}
+.seg-hss{display:flex;gap:6px;flex-wrap:wrap}
+.seg-hss button{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--garis);background:#fff;color:var(--abu);font-weight:600;cursor:pointer}
+.seg-hss button.on{background:var(--t8);border-color:var(--t8);color:#fff}
+.tabel-hss td.berubah{color:var(--t8);font-weight:650}
+.tabel-hss tr.baru td{background:#fffbea}
+.kecil-btn{min-height:36px;padding:0 12px;border-radius:10px}
+.stat-merah b{color:#b42318}
+.ringkas-impor{grid-template-columns:repeat(4,minmax(0,1fr));margin:8px 0}
+.daftar-beda{margin:0;padding-left:18px;font-size:13.5px;line-height:1.6}
+.form label.cek{flex-direction:row;align-items:center;gap:10px;color:var(--tinta);font-size:14px}
+.form label.cek input{width:22px;min-height:22px;height:22px}
+@media (max-width:699px){ .grid-rab{grid-template-columns:1fr} .ringkas-impor{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media (min-width:900px) and (max-height:1000px){
+  .side-nav{gap:2px}
+  .side-nav button{padding:6px 4px;gap:3px;font-size:12px}
+  .side-nav button svg{width:34px;height:34px;padding:7px}
+}

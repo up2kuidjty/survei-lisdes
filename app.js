@@ -24,6 +24,7 @@
     return e;
   }
   function fmt(n, d) { return Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: d === undefined ? 2 : d, minimumFractionDigits: d === undefined ? 0 : d }); }
+  function fmtHarga(v) { return Number(v || 0).toLocaleString('id-ID', { maximumFractionDigits: 3 }); }
   function rp(n) { return 'Rp' + fmt(n, 0); }
   var tTmr;
   function toast(t, aksi) {
@@ -62,13 +63,13 @@
   }
   function dalamPratinjau() { try { return window.self !== window.top; } catch (e) { return true; } }
   function show(v) {
-    ['vLogin', 'vHome', 'vLok', 'vRekap', 'vLaporan'].forEach(function (x) { $(x).hidden = x !== v; });
-    $('bBack').hidden = v !== 'vLok' && v !== 'vRekap' && v !== 'vLaporan';
+    ['vLogin', 'vHome', 'vLok', 'vRekap', 'vLaporan', 'vRab', 'vHss'].forEach(function (x) { $(x).hidden = x !== v; });
+    $('bBack').hidden = ['vLok', 'vRekap', 'vLaporan', 'vRab', 'vHss'].indexOf(v) < 0;
     $('bInfoLok').hidden = v !== 'vLok';
     document.body.dataset.view = v;
     document.body.classList.toggle('masuk', v !== 'vLogin');
     document.querySelector('.bar').hidden = v === 'vLogin';
-    navSamping(v === 'vHome' ? 'home' : (v === 'vRekap' ? 'rekap' : (v === 'vLaporan' ? 'laporan' : S.tab)));
+    navSamping({ vHome: 'home', vRekap: 'rekap', vLaporan: 'laporan', vRab: 'rab', vHss: 'hss' }[v] || S.tab);
     aturHakMenu(); navHp(v === 'vHome' ? 'home' : (v === 'vLaporan' ? 'laporan' : (v === 'vLok' ? S.tab : '')));
   }
   /* ---------- hak akses menu per peran ----------
@@ -113,7 +114,7 @@
   function navSamping(aktif) {
     document.querySelectorAll('.side-nav button').forEach(function (b) {
       var t = b.dataset.nav;
-      b.disabled = t !== 'home' && t !== 'rekap' && t !== 'laporan' && !S.doc; // menu dasbor selalu aktif
+      b.disabled = ['home', 'rekap', 'laporan', 'rab', 'hss'].indexOf(t) < 0 && !S.doc; // menu dasbor selalu aktif
       b.classList.toggle('on', t === aktif);
     });
     var ses = Sync.sesi(), u = $('sideUser'); u.innerHTML = '';
@@ -129,11 +130,13 @@
       if (b.dataset.nav === 'home') { tutupSheet(); beranda(); }
       else if (b.dataset.nav === 'rekap') { tutupSheet(); halamanRekap(); }
       else if (b.dataset.nav === 'laporan') { tutupSheet(); halamanLaporan(); }
+      else if (b.dataset.nav === 'rab') { tutupSheet(); halamanRab(); }
+      else if (b.dataset.nav === 'hss') { tutupSheet(); halamanHss(); }
       else if (S.doc) pilihTab(b.dataset.nav);
     });
   });
-  function tutupSheet() { $('sheet').hidden = true; $('sheetIsi').innerHTML = ''; }
-  function bukaSheet(isi) { var s = $('sheetIsi'); s.innerHTML = ''; s.appendChild(isi); $('sheet').hidden = false; s.scrollTop = 0; }
+  function tutupSheet() { $('sheet').hidden = true; $('sheetIsi').innerHTML = ''; $('sheetIsi').classList.remove('lebar'); }
+  function bukaSheet(isi, lebar) { var s = $('sheetIsi'); s.innerHTML = ''; s.classList.toggle('lebar', !!lebar); s.appendChild(isi); $('sheet').hidden = false; s.scrollTop = 0; }
   $('sheet').addEventListener('click', function (e) { if (e.target === $('sheet')) tutupSheet(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') tutupSheet(); });
 
@@ -2202,6 +2205,509 @@
         nama: x[2] + ' (contoh)', alamat: 'RT 02', status: x[3], daya_va: x[4], jiwa: 4, catatan: '', foto: [] };
     });
     return d;
+  }
+
+  /* ---------- RAB per lokasi dan master Harga Satuan ----------
+   * Berkas RAB dibuat di perangkat dari template induk (rab-induk.xlsx) dengan rab.js.
+   * Harga: versi HSS aktif dari server (tab HargaSatuan), atau RAB HSS 2024 bawaan template.
+   * Isian DETAIL USULAN per lokasi disimpan di server (tab RabIdentitas) dan di perangkat. */
+  var RAB = { siap: null, hss: null, idn: {}, f: { q: '', up3: '', hal: 1, per: 10 }, hf: { q: '', gol: '', hal: 1, per: 50 }, lihat: null };
+  var SUMBER_DANA = ['APLN', 'PMN', 'ADB LOAN'];
+  function bolehIsiRab() { return ['ADMIN', 'VERIFIKATOR', 'MANAGER', 'DRAFTER'].indexOf(peranSaya()) >= 0; }
+  function adminHss() { return peranSaya() === 'ADMIN'; }
+  function muatSkrip(src) {
+    return new Promise(function (ok, gagal) {
+      var s = document.createElement('script'); s.src = src; s.onload = ok;
+      s.onerror = function () { gagal(new Error('Berkas ' + src + ' belum tersimpan di perangkat. Buka menu ini sekali saat ada sinyal.')); };
+      document.head.appendChild(s);
+    });
+  }
+  function siapRab() {
+    if (RAB.siap) return RAB.siap;
+    RAB.siap = (window.RabPeta ? Promise.resolve() : muatSkrip('rab-peta.js'))
+      .then(function () { return window.RAB_MODEL ? null : muatSkrip('rab-model.js'); })
+      .then(function () { return window.RabExcel ? null : muatSkrip('rab.js'); })
+      .catch(function (e) { RAB.siap = null; throw e; });
+    return RAB.siap;
+  }
+  function bisaKeServer() { return !Sync.modeDemo() && navigator.onLine && Sync.sesi() && !Sync.sesi().kedaluwarsa; }
+  /* versi HSS aktif: server dulu, salinan perangkat bila tanpa sinyal */
+  function muatHss() {
+    return DB.get('meta', 'hss').then(function (cache) {
+      RAB.hss = cache || { aktif: '', versi: [], item: [] };
+      if (!bisaKeServer()) return RAB.hss;
+      return Sync.api('hssAmbil', {}).then(function (d) { RAB.hss = d; return DB.put('meta', 'hss', d).then(function () { return d; }); }, function () { return RAB.hss; });
+    });
+  }
+  function hargaAktif() { return RabExcel.susunHarga(RAB.hss && RAB.hss.aktif ? { versi: RAB.hss.aktif, item: RAB.hss.item } : null); }
+  function muatIdentitas() {
+    return DB.get('meta', 'rabIdentitas').then(function (cache) {
+      RAB.idn = cache || {};
+      if (!bisaKeServer()) return RAB.idn;
+      return Sync.api('rabIdentitas', {}).then(function (list) {
+        (list || []).forEach(function (r) {
+          var lama = RAB.idn[r.lokasi_id];
+          if (!lama || !lama._lokal || (Number(r.diubah_at) || 0) >= (Number(lama.diubah_at) || 0)) RAB.idn[r.lokasi_id] = r;
+        });
+        return DB.put('meta', 'rabIdentitas', RAB.idn).then(function () { return RAB.idn; });
+      }, function () { return RAB.idn; });
+    });
+  }
+  /* isian bawaan untuk lokasi yang belum pernah diisi */
+  function identitasLokasi(doc) {
+    var l = doc.lokasi, sv = RAB.idn[l.id] || {}, rk = Rules.ringkasLokasi(doc, MASTER);
+    var trafo = (doc.tiang || []).filter(function (t) { return !t.dihapus && t.status_aset !== 'EKSISTING' && Number(t.trafo_kva) > 0; });
+    return {
+      no_prk: sv.no_prk || '', tahun: Number(sv.tahun) || Number(l.tahun) || new Date().getFullYear(), tgl_up3: sv.tgl_up3 || '', tgl_uid: sv.tgl_uid || '',
+      sumber_dana: sv.sumber_dana || 'APLN', transport_rit: sv.transport_rit === '' || sv.transport_rit === undefined ? 1 : Number(sv.transport_rit),
+      capel: sv.capel === '' || sv.capel === undefined ? rk.capel : Number(sv.capel), catatan: sv.catatan || '',
+      jml_trafo: trafo.length, daya_trafo: trafo.reduce(function (s, t) { return s + (Number(t.trafo_kva) || 0); }, 0)
+    };
+  }
+  function hitungRab(doc, idn, harga) {
+    var isi = RabExcel.siapkanIsian(doc, idn), h = RabExcel.hitung(isi.isian, harga);
+    return { isi: isi, h: h, tambahan: RabExcel.blokTambahanTerpakai(isi.isian), idn: idn };
+  }
+  function namaBerkasRab(r) {
+    var n = ['RAB', r.nama || r.dusun || 'lokasi', r.desa].filter(Boolean).join(' ');
+    return n.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.xlsx';
+  }
+
+  function halamanRab() {
+    S.doc = null; tutupSheet(); show('vRab');
+    $('hJudul').textContent = 'RAB'; $('hSub').textContent = 'Rencana anggaran biaya per lokasi';
+    $('isiRab').innerHTML = '<p class="kecil" style="padding:14px">Menyiapkan data RAB...</p>';
+    Promise.all([siapRab(), muatBaris(), muatHss(), muatIdentitas(), semuaDoc()]).then(function (a) {
+      var h = a[1], docs = {}, harga = hargaAktif();
+      a[4].forEach(function (d) { docs[d.lokasi.id] = d; });
+      RAB.harga = harga;
+      RAB.baris = h.baris.filter(function (r) { return !hanyaMilikSendiri() || milikSaya(r); });
+      RAB.baris.forEach(function (r) {
+        var d = docs[r.lokasi_id]; r._rab = null;
+        if (!d) return;
+        try { r._rab = hitungRab(d, identitasLokasi(d), harga); } catch (e) { r._rab = { galat: e.message }; }
+      });
+      $('infoRab').textContent = (hanyaMilikSendiri() ? 'Hanya lokasi hasil survei Anda · ' : '') + RAB.baris.length + ' lokasi';
+      var chip = $('chipHss'); chip.innerHTML = '';
+      chip.appendChild(el('span', { text: 'Harga dipakai: ' }));
+      chip.appendChild(el('b', { text: harga.versi }));
+      chip.appendChild(el('a', { href: '#', text: 'Lihat', onclick: function (e) { e.preventDefault(); halamanHss(); } }));
+      saringRab(); isiRab();
+    }).catch(function (e) { $('isiRab').innerHTML = ''; $('isiRab').appendChild(el('div', { class: 'kosong', text: 'RAB belum bisa disiapkan: ' + e.message })); });
+  }
+  $('bRabMuat').addEventListener('click', halamanRab);
+  function saringRab() {
+    var f = RAB.f, sr = $('saringRab'); sr.innerHTML = '';
+    var cari = el('input', { type: 'search', placeholder: 'Cari dusun, desa, UP3...', value: f.q, 'aria-label': 'Cari lokasi RAB' });
+    cari.addEventListener('input', function () { f.q = this.value; f.hal = 1; isiRab(); });
+    sr.appendChild(cari);
+    sr.appendChild(pilihSaring('UP3', f.up3, Rules.UP3_JATENG.concat(nilaiUnik(RAB.baris, 'up3')).filter(function (v, i, a) { return v && a.indexOf(v) === i; }).map(function (u) { return [u, u]; }), function (v) { f.up3 = v; f.hal = 1; isiRab(); }));
+  }
+  function statusRab(r) {
+    var x = r._rab;
+    if (!x) return ['abu', 'Data di server', 'Data lengkap lokasi ini belum ada di perangkat. Buka untuk mengambilnya.'];
+    if (x.galat) return ['merah', 'Gagal dihitung', x.galat];
+    if (!x.h.total) return ['abu', 'Belum ada konstruksi', 'Tambahkan tiang dan ruas jaringan di survei.'];
+    if (x.h.tanpaHarga.length) return ['merah', x.h.tanpaHarga.length + ' item tanpa harga', x.h.tanpaHarga.map(function (t) { return t.nama; }).join(', ')];
+    if (x.tambahan.length) return ['kuning', x.tambahan.length + ' blok tambahan', x.tambahan.map(function (t) { return t.nama; }).join(', ')];
+    return ['hijau', 'Siap', 'Semua konstruksi ada di template dan semua item punya harga.'];
+  }
+  function isiRab() {
+    var f = RAB.f, rows = saringBaris(RAB.baris || [], f).sort(function (a, b) {
+      return String(a.up3 || '').localeCompare(String(b.up3 || '')) || String(a.desa || '').localeCompare(String(b.desa || '')) || String(a.nama || '').localeCompare(String(b.nama || ''));
+    }), box = $('isiRab'); box.innerHTML = '';
+    var dihitung = rows.filter(function (r) { return r._rab && r._rab.h && r._rab.h.total; });
+    var siap = dihitung.filter(function (r) { return !r._rab.h.tanpaHarga.length; });
+    var rk = $('ringkasRab'); rk.innerHTML = '';
+    [['Lokasi', rows.length, dihitung.length + ' sudah dihitung'],
+     ['Siap diunduh', siap.length, (dihitung.length - siap.length) + ' perlu harga satuan'],
+     ['Total RAB + PPN', rupiahSingkat(siap.reduce(function (s, r) { return s + r._rab.h.total; }, 0)), 'lokasi yang siap'],
+     ['Harga satuan', RAB.harga.versi, RAB.hss && RAB.hss.aktif ? 'versi aktif dari server' : 'bawaan template']].forEach(function (x) {
+      rk.appendChild(el('div', { class: 'stat' }, [el('span', { text: x[0] }), el('b', { text: String(x[1]) }), el('i', { text: x[2] })]));
+    });
+    if (!rows.length) { box.appendChild(el('div', { class: 'kosong', text: (RAB.baris || []).length ? 'Tidak ada lokasi yang cocok dengan saringan.' : 'Belum ada lokasi hasil survei.' })); $('halRab').innerHTML = ''; return; }
+    var nHal = Math.max(1, Math.ceil(rows.length / f.per)); if (f.hal > nHal) f.hal = nHal;
+    var awal = (f.hal - 1) * f.per, tampil = rows.slice(awal, awal + f.per);
+    var tb = el('table', { class: 'tabel-lok tabel-rab' }), th = el('tr');
+    ['No', 'Lokasi', 'UP3', 'Surveyor', 'JTM / JTR (kms)', 'Trafo', 'Pemeriksaan', 'RAB + PPN', ''].forEach(function (k, i) { th.appendChild(el('th', { scope: 'col', class: i === 4 || i === 5 || i === 7 ? 'angka' : '', text: k })); });
+    tb.appendChild(el('thead', {}, [th]));
+    var body = el('tbody');
+    tampil.forEach(function (r, i) {
+      var st = statusRab(r), trf = (Number(r.trafo1) || 0) + (Number(r.trafo3) || 0), x = r._rab;
+      body.appendChild(el('tr', {}, [
+        el('td', { 'data-label': 'No', class: 'kecil', text: String(awal + i + 1) }),
+        el('td', { 'data-label': 'Lokasi' }, [el('b', { text: r.nama || r.dusun || 'Tanpa nama' }), el('span', { class: 'sub', text: [r.desa, r.kecamatan, r.kabupaten].filter(Boolean).join(' · ') || '-' })]),
+        el('td', { 'data-label': 'UP3', text: r.up3 || '-' }),
+        el('td', { 'data-label': 'Surveyor', text: namaOrang(r.surveyor) || '-' }),
+        el('td', { 'data-label': 'JTM / JTR', class: 'angka', text: fmt(Number(r.jtm_kms) || 0, 3) + ' / ' + fmt(Number(r.jtr_kms) || 0, 3) }),
+        el('td', { 'data-label': 'Trafo', class: 'angka', text: trf ? trf + ' × ' + fmt(Number(r.gardu_kva) / trf || 0, 0) + ' kVA' : '-' }),
+        el('td', { 'data-label': 'Pemeriksaan' }, [el('span', { class: 'pil-rab ' + st[0], title: st[2], text: st[1] })]),
+        el('td', { 'data-label': 'RAB + PPN', class: 'angka', text: x && x.h ? (x.h.tanpaHarga.length ? 'belum lengkap' : rp(x.h.total)) : '-' }),
+        el('td', { class: 'aksi-baris' }, [el('button', { class: 'btn', type: 'button', 'aria-label': 'Siapkan RAB ' + (r.nama || ''), text: x && x.h && x.h.total ? 'Unduh RAB' : 'Buka', onclick: function (e) { bukaRab(r, e.currentTarget); } })])
+      ]));
+    });
+    tb.appendChild(body); box.appendChild(tb);
+    var hl = $('halRab'); hl.innerHTML = '';
+    hl.appendChild(el('span', { class: 'kecil', text: 'Menampilkan ' + (awal + 1) + '–' + (awal + tampil.length) + ' dari ' + rows.length }));
+    if (nHal > 1) {
+      var g = el('div', { class: 'hal-tombol' });
+      g.appendChild(el('button', { class: 'btn sek', disabled: f.hal <= 1, text: '‹ Sebelumnya', onclick: function () { f.hal--; isiRab(); } }));
+      g.appendChild(el('span', { class: 'kecil', text: 'Hal. ' + f.hal + ' / ' + nHal }));
+      g.appendChild(el('button', { class: 'btn sek', disabled: f.hal >= nHal, text: 'Berikutnya ›', onclick: function () { f.hal++; isiRab(); } }));
+      hl.appendChild(g);
+    }
+  }
+
+  /* panel Siapkan RAB satu lokasi */
+  function bukaRab(r, tombol) {
+    if (tombol) tombol.disabled = true;
+    docLaporan(r.lokasi_id).then(function (d) {
+      if (tombol) tombol.disabled = false;
+      if (!d) { toast('Data lokasi belum bisa diambil. Coba lagi saat ada sinyal.'); return; }
+      panelRab(r, d);
+    }).catch(function (e) { if (tombol) tombol.disabled = false; toast('Gagal membuka lokasi: ' + e.message); });
+  }
+  function panelRab(r, d) {
+    var idn = identitasLokasi(d), x = hitungRab(d, idn, RAB.harga), l = d.lokasi;
+    var wadah = el('div', { class: 'panel-rab' });
+    wadah.appendChild(el('div', { class: 'judul-sheet' }, [el('h2', { text: 'RAB: ' + (l.nama || l.dusun || 'lokasi') }), el('button', { class: 'tutup', type: 'button', 'aria-label': 'Tutup', text: '×', onclick: tutupSheet })]));
+    wadah.appendChild(el('p', { class: 'kecil', text: [l.desa && 'Ds. ' + l.desa, l.kecamatan && 'Kec. ' + l.kecamatan, l.kabupaten, l.up3 && 'UP3 ' + l.up3].filter(Boolean).join(' · ') }));
+    var boleh = bolehIsiRab();
+    // --- isian DETAIL USULAN ---
+    var form = el('form', { class: 'form grid-rab', onsubmit: function (e) { e.preventDefault(); } });
+    function isian(label, nama, nilai, attr) {
+      var inp = el('input', Object.assign({ name: nama, value: nilai === null || nilai === undefined ? '' : String(nilai), disabled: !boleh }, attr || {}));
+      inp.addEventListener('input', segarkan);
+      return el('label', {}, [label, inp]);
+    }
+    var selDana = el('select', { name: 'sumber_dana', disabled: !boleh });
+    SUMBER_DANA.concat(SUMBER_DANA.indexOf(idn.sumber_dana) < 0 ? [idn.sumber_dana] : []).forEach(function (v) { selDana.appendChild(el('option', { value: v, text: v, selected: v === idn.sumber_dana })); });
+    selDana.addEventListener('change', segarkan);
+    [isian('Nomor PRK (urut)', 'no_prk', idn.no_prk, { placeholder: 'mis. 001', maxlength: 30 }),
+     isian('Tahun investasi', 'tahun', idn.tahun, { type: 'number', min: 2000, max: 2100, inputmode: 'numeric' }),
+     isian('Tanggal pengesahan UP3', 'tgl_up3', idn.tgl_up3, { placeholder: 'mis. 31 MARET 2026', maxlength: 40 }),
+     isian('Tanggal pengesahan UID', 'tgl_uid', idn.tgl_uid, { placeholder: 'mis. 31 MARET 2026', maxlength: 40 }),
+     el('label', {}, ['Sumber dana', selDana]),
+     isian('Transportasi material (rit)', 'transport_rit', idn.transport_rit, { type: 'number', min: 0, step: 1, inputmode: 'numeric' }),
+     isian('Jumlah calon pelanggan', 'capel', idn.capel, { type: 'number', min: 0, step: 1, inputmode: 'numeric' })
+    ].forEach(function (n) { form.appendChild(n); });
+    var noPrk = el('p', { class: 'kecil' });
+    wadah.appendChild(el('h3', { text: 'Data usulan (sheet DETAIL USULAN)' }));
+    wadah.appendChild(form); wadah.appendChild(noPrk);
+    if (!boleh) wadah.appendChild(el('p', { class: 'kecil', text: 'Isian ini diatur drafter, verifikator, atau admin. Anda tetap bisa mengunduh RAB.' }));
+    // --- ringkasan biaya, pemeriksaan, volume ---
+    var biaya = el('div'), periksa = el('div', { class: 'periksa-rab' }), volume = el('div');
+    wadah.appendChild(el('h3', { text: 'Ringkasan biaya (' + RAB.harga.versi + ')' })); wadah.appendChild(biaya);
+    wadah.appendChild(el('h3', { text: 'Pemeriksaan sebelum unduh' })); wadah.appendChild(periksa);
+    wadah.appendChild(el('h3', { text: 'Volume dari gambar (kolom INPUT DATA sheet REKAP KONSTRUKSI)' })); wadah.appendChild(volume);
+    var bSimpan = el('button', { class: 'btn sek', type: 'button', text: 'Simpan isian', hidden: !boleh, onclick: function () { simpanIdentitas(true); } });
+    var bUnduh = el('button', { class: 'btn', type: 'button', text: 'Unduh RAB (.xlsx)', onclick: function () { unduhRab(); } });
+    wadah.appendChild(el('div', { class: 'aksi-bawah' }, [bSimpan, bUnduh]));
+
+    function bacaForm() {
+      var o = {}; ['no_prk', 'tahun', 'tgl_up3', 'tgl_uid', 'sumber_dana', 'transport_rit', 'capel'].forEach(function (k) { o[k] = form.elements[k].value.trim(); });
+      o.tahun = Number(o.tahun) || idn.tahun; o.transport_rit = o.transport_rit === '' ? 0 : Number(o.transport_rit); o.capel = o.capel === '' ? '' : Number(o.capel);
+      o.tgl_up3 = o.tgl_up3.toUpperCase(); o.tgl_uid = o.tgl_uid.toUpperCase();
+      o.jml_trafo = idn.jml_trafo; o.daya_trafo = idn.daya_trafo;
+      return o;
+    }
+    function segarkan() {
+      var o = bacaForm(); x = hitungRab(d, o, RAB.harga);
+      noPrk.textContent = 'Nomor PRK di RAB: ' + o.tahun + '.DJTY.36.' + (o.no_prk || '...') + '. Sel Lokasi di RAB berisi UID (JTY) seperti template; nama lokasi ada di nama berkas.';
+      var h = x.h;
+      biaya.innerHTML = '';
+      var tb = el('table', { class: 'tabel-lok tabel-biaya' }), tbody = el('tbody');
+      tb.appendChild(el('thead', {}, [el('tr', {}, [el('th', { scope: 'col', text: 'Uraian' }), el('th', { scope: 'col', class: 'angka', text: 'Rupiah' })])]));
+      [['MDU', h.mdu], ['Hardware', h.hdw], ['Jasa (termasuk SLO ' + fmt(h.tarifSlo * 100, 1) + '% = ' + fmt(h.slo, 0) + ')', h.jasa], ['Jumlah', h.jumlah, 1], ['PPN 11%', h.ppn], ['Jumlah total', h.total, 2]].forEach(function (b) {
+        tbody.appendChild(el('tr', { class: b[2] === 2 ? 'total' : (b[2] ? 'tebal' : '') }, [el('td', { text: b[0] }), el('td', { class: 'angka', text: fmt(b[1], 0) })]));
+      });
+      tb.appendChild(tbody); biaya.appendChild(tb);
+      periksa.innerHTML = '';
+      function kotak(kelas, judul, isi) { periksa.appendChild(el('div', { class: 'kotak-periksa ' + kelas }, [el('b', { text: judul }), el('span', { text: isi })])); }
+      if (h.tanpaHarga.length) kotak('merah', h.tanpaHarga.length + ' item belum punya harga', h.tanpaHarga.map(function (t) { return t.nama + ' (blok ' + t.blok.join(', ') + ')'; }).join('; ') + '. Lengkapi di menu Harga Satuan; sampai saat itu item ini bernilai 0 di RAB.');
+      if (x.tambahan.length) kotak('kuning', x.tambahan.length + ' blok ditambahkan dari Standar PRK', x.tambahan.map(function (t) { return t.nama + ' (' + fmt(t.vol, 0) + ')'; }).join(', ') + ' tidak punya blok di template RAB. Komposisinya dari Standar Konstruksi PRK 2019 dan ditandai kuning di sheet RAB.');
+      if (x.isi.tanpaBaris.length) kotak('merah', 'Konstruksi tidak terbaca', x.isi.tanpaBaris.map(function (t) { return t.nama; }).join(', ') + ' belum punya baris di rekap. Laporkan ke admin.');
+      kotak('biru', 'Penghalang panjat tidak digandakan', 'Baris "Penghalang Panjat Tambahan" di template 1 fasa dikosongkan karena penghalang panjat sudah dihitung per tiang.');
+      if (!o.no_prk || !o.tgl_up3) kotak('kuning', 'Isian usulan belum lengkap', 'Nomor PRK dan tanggal pengesahan masih kosong. RAB tetap bisa diunduh dan diisi di Excel.');
+      if (!h.tanpaHarga.length && !x.isi.tanpaBaris.length) kotak('hijau', 'Semua item punya harga', 'Rumus asli template tetap utuh; Excel menghitung ulang saat berkas dibuka.');
+      volume.innerHTML = '';
+      var tv = el('table', { class: 'tabel-lok tabel-volume' }), bv = el('tbody');
+      tv.appendChild(el('thead', {}, [el('tr', {}, ['Konstruksi', 'Sheet', 'Kelompok', 'Volume'].map(function (k, i) { return el('th', { scope: 'col', class: i === 3 ? 'angka' : '', text: k }); }))]));
+      var URUT = { TIANG: 0, JTM: 1, GARDU: 2, JTR: 3, PENGHANTAR: 4 };
+      x.isi.item.slice().sort(function (a, b) { return a.lembar.localeCompare(b.lembar) || (URUT[a.seksi] - URUT[b.seksi]) || a.nama.localeCompare(b.nama); }).forEach(function (it) {
+        bv.appendChild(el('tr', {}, [el('td', { text: it.nama }), el('td', { text: it.lembar === '3F' ? '3 fase' : '1 fase' }), el('td', { text: it.seksi === 'PENGHANTAR' ? 'Penghantar (kms)' : it.seksi }), el('td', { class: 'angka', text: fmt(it.q, it.seksi === 'PENGHANTAR' ? 3 : 0) })]));
+      });
+      if (o.transport_rit) bv.appendChild(el('tr', {}, [el('td', { text: 'Transportasi' }), el('td', { text: '1 fase' }), el('td', { text: 'Lain-lain' }), el('td', { class: 'angka', text: fmt(o.transport_rit, 0) + ' rit' })]));
+      tv.appendChild(bv); volume.appendChild(tv);
+      bUnduh.disabled = !h.total;
+    }
+    function simpanIdentitas(beriTahu) {
+      var o = bacaForm(), id = l.id;
+      var simpan = Object.assign({ lokasi_id: id }, o, { diubah_at: Date.now(), _lokal: true });
+      delete simpan.jml_trafo; delete simpan.daya_trafo;
+      RAB.idn[id] = simpan;
+      return DB.put('meta', 'rabIdentitas', RAB.idn).then(function () {
+        if (!boleh || !bisaKeServer()) { if (beriTahu) toast(boleh ? 'Isian disimpan di perangkat. Dikirim ke server saat ada sinyal dan Anda membuka menu ini lagi.' : 'Isian disimpan di perangkat ini.'); return; }
+        var kirim = Object.assign({}, simpan); delete kirim._lokal; delete kirim.diubah_at;
+        return Sync.api('rabSimpanIdentitas', kirim).then(function (sv) {
+          RAB.idn[id] = sv; return DB.put('meta', 'rabIdentitas', RAB.idn).then(function () { if (beriTahu) toast('Isian RAB tersimpan.'); });
+        }, function (e) { if (beriTahu) toast('Isian disimpan di perangkat; server menolak: ' + e.message); });
+      });
+    }
+    function unduhRab() {
+      var o = bacaForm(), isi = x.isi;
+      bUnduh.disabled = true; bUnduh.textContent = 'Menyiapkan berkas...';
+      var selesai = function () { bUnduh.disabled = false; bUnduh.textContent = 'Unduh RAB (.xlsx)'; };
+      (boleh ? simpanIdentitas(false) : Promise.resolve()).then(function () {
+        return fetch('rab-induk.xlsx').then(function (res) { if (!res.ok) throw new Error('template RAB tidak tersedia (' + res.status + ')'); return res.arrayBuffer(); });
+      }).then(function (tpl) {
+        return RabExcel.buatXlsx(tpl, { isian: isi.isian, idn: o, harga: RAB.harga, km: isi.km });
+      }).then(function (u8) {
+        unduh(namaBerkasRab(r), new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        selesai(); toast('RAB diunduh. Buka di Excel: angka dihitung ulang otomatis.');
+        r._rab = x; isiRab();
+      }).catch(function (e) { selesai(); toast('Gagal membuat RAB: ' + e.message); });
+    }
+    segarkan();
+    bukaSheet(wadah, true);
+  }
+
+  /* ---------- menu Harga Satuan ---------- */
+  function halamanHss() {
+    S.doc = null; tutupSheet(); show('vHss');
+    $('hJudul').textContent = 'Harga Satuan'; $('hSub').textContent = 'Dasar harga RAB semua lokasi';
+    $('isiHss').innerHTML = '<p class="kecil" style="padding:14px">Memuat harga satuan...</p>';
+    Promise.all([siapRab(), muatHss()]).then(function () {
+      RAB.harga = hargaAktif();
+      tampilVersi(RAB.hss.aktif || '');
+    }).catch(function (e) { $('isiHss').innerHTML = ''; $('isiHss').appendChild(el('div', { class: 'kosong', text: 'Harga satuan belum bisa dimuat: ' + e.message })); });
+  }
+  /* versi yang sedang dilihat (tidak harus yang aktif) */
+  function tampilVersi(versi) {
+    var muat = !versi ? Promise.resolve(null)
+      : (versi === RAB.hss.aktif ? Promise.resolve({ versi: versi, item: RAB.hss.item })
+        : (bisaKeServer() ? Sync.api('hssAmbil', { versi: versi }).then(function (d) { return { versi: versi, item: d.item }; }) : Promise.reject(new Error('perlu sinyal untuk melihat versi lain'))));
+    return muat.then(function (v) {
+      RAB.lihat = { versi: versi, harga: RabExcel.susunHarga(v), bawaan: !versi };
+      RAB.hf.hal = 1; aksiHss(); daftarVersi(); saringHss(); isiHss();
+    }).catch(function (e) { toast('Versi ' + versi + ' belum bisa dimuat: ' + e.message); });
+  }
+  function daftarVersi() {
+    var box = $('versiHss'); box.innerHTML = '';
+    var semua = [{ versi: '', judul: RabExcel.model.hss.versiDasar + ' (bawaan template)', ket: 'Dari sheet HARGA SATUAN RAB 341 Batang Gombong 1', aktif: !RAB.hss.aktif }]
+      .concat((RAB.hss.versi || []).map(function (v) { return { versi: v.versi, judul: v.versi, ket: (v.jumlah_item ? v.jumlah_item + ' item' : '') + (v.sumber ? ' · ' + v.sumber : '') + (v.diubah_oleh ? ' · diubah ' + namaOrang(v.diubah_oleh) : ''), aktif: v.aktif }; }));
+    semua.forEach(function (v) {
+      box.appendChild(el('button', { type: 'button', class: 'kartu-versi' + (v.versi === RAB.lihat.versi ? ' dipilih' : '') + (v.aktif ? ' aktif' : ''), 'aria-pressed': String(v.versi === RAB.lihat.versi), onclick: function () { tampilVersi(v.versi); } }, [
+        el('b', { text: v.judul + (v.aktif ? ' · aktif' : '') }), el('span', { class: 'kecil', text: v.ket })]));
+    });
+  }
+  function aksiHss() {
+    var box = $('aksiHss'); box.innerHTML = '';
+    var lihat = RAB.lihat, admin = adminHss() && bisaKeServer();
+    box.appendChild(el('button', { class: 'btn sek', type: 'button', text: 'Unduh daftar (CSV)', onclick: function () { eksporHss(); } }));
+    if (!admin) {
+      $('infoHss').textContent = adminHss() ? 'Perlu sinyal untuk mengubah harga.' : 'Hanya admin yang bisa mengubah atau mengimpor harga.';
+      return;
+    }
+    $('infoHss').textContent = lihat.bawaan ? 'Harga bawaan tidak diubah langsung. Impor HSS baru atau buat salinan untuk mengubahnya.' : 'Versi ' + lihat.versi + (lihat.versi === RAB.hss.aktif ? ' sedang dipakai RAB.' : ' belum dipakai RAB.');
+    box.appendChild(el('button', { class: 'btn sek', type: 'button', text: 'Salin jadi versi baru', onclick: salinVersi }));
+    if (lihat.versi !== (RAB.hss.aktif || '')) box.appendChild(el('button', { class: 'btn sek', type: 'button', text: 'Pakai versi ini untuk RAB', onclick: function () { aktifkanVersi(lihat.versi); } }));
+    if (!lihat.bawaan && lihat.versi !== RAB.hss.aktif) box.appendChild(el('button', { class: 'btn sek bahaya', type: 'button', text: 'Hapus versi', onclick: function () { hapusVersi(lihat.versi); } }));
+    box.appendChild(el('button', { class: 'btn', type: 'button', text: 'Impor HSS baru dari Excel', onclick: function () { $('fImporHss').value = ''; $('fImporHss').click(); } }));
+  }
+  function saringHss() {
+    var f = RAB.hf, sr = $('saringHss'), H = RAB.lihat.harga; sr.innerHTML = '';
+    var hitungGol = function (g) { return H.baris.filter(function (o) { return o.gol && (!g || golSama(o.gol, g)); }).length; };
+    var tab = el('div', { class: 'seg seg-hss', role: 'group', 'aria-label': 'Golongan' });
+    [['', 'Semua'], ['MDU', 'MDU-KD'], ['HDW', 'HDW'], ['JASA', 'JASA']].forEach(function (g) {
+      tab.appendChild(el('button', { type: 'button', class: f.gol === g[0] ? 'on' : '', 'aria-pressed': String(f.gol === g[0]), text: g[1] + ' ' + fmt(hitungGol(g[0]), 0), onclick: function () { f.gol = g[0]; f.hal = 1; saringHss(); isiHss(); } }));
+    });
+    sr.appendChild(tab);
+    var cari = el('input', { type: 'search', placeholder: 'Cari nama material atau upah...', value: f.q, 'aria-label': 'Cari harga satuan' });
+    cari.addEventListener('input', function () { f.q = this.value; f.hal = 1; isiHss(); });
+    sr.appendChild(cari);
+    var kurang = itemTanpaHarga(H);
+    var rk = $('ringkasHss'); rk.innerHTML = '';
+    [['Versi dilihat', RAB.lihat.bawaan ? RabExcel.model.hss.versiDasar : RAB.lihat.versi, RAB.lihat.versi === (RAB.hss.aktif || '') ? 'dipakai RAB' : 'tidak dipakai RAB'],
+     ['Item', fmt(hitungGol(''), 0), fmt(hitungGol('MDU'), 0) + ' MDU · ' + fmt(hitungGol('HDW'), 0) + ' HDW · ' + fmt(hitungGol('JASA'), 0) + ' JASA'],
+     ['Diubah dari bawaan', fmt(H.baris.filter(function (o) { return o.diubah && o.harga !== o.dasar; }).length, 0), fmt(H.baris.filter(function (o) { return o.baru; }).length, 0) + ' item baru'],
+     ['Belum ada harga', fmt(kurang.length, 0), kurang.length ? 'dipakai di blok RAB' : 'semua item RAB punya harga']].forEach(function (x) {
+      rk.appendChild(el('div', { class: 'stat' + (x[0] === 'Belum ada harga' && kurang.length ? ' stat-merah' : '') }, [el('span', { text: x[0] }), el('b', { text: String(x[1]) }), el('i', { text: x[2] })]));
+    });
+  }
+  function golSama(a, g) { a = String(a || '').toUpperCase(); return g === 'MDU' ? (a === 'MDU' || a === 'MDU-KD') : a === g; }
+  /* nama item di blok RAB (bukan judul blok) yang tidak punya harga pada daftar ini */
+  function itemTanpaHarga(H) {
+    var ada = {}, out = [];
+    RabExcel.model.rab.baris.forEach(function (b) {
+      if (b[1] === '+' || !b[2] || ada[b[2].toLowerCase()]) return;
+      ada[b[2].toLowerCase()] = 1;
+      var o = H.peta[b[2].toLowerCase()];
+      if ((!o || o.harga === null || o.harga === undefined || o.harga === '') && !/^jumper wire/i.test(b[2])) out.push(b[2]);
+    });
+    return out;
+  }
+  function isiHss() {
+    var f = RAB.hf, H = RAB.lihat.harga, q = f.q.toLowerCase(), box = $('isiHss'); box.innerHTML = '';
+    var kurang = itemTanpaHarga(H);
+    if (kurang.length && !f.q && !f.gol) {
+      box.appendChild(el('div', { class: 'kotak-periksa merah' }, [el('b', { text: 'Belum ada di daftar harga ini' }), el('span', { text: kurang.join(', ') + '. Tambahkan lewat impor HSS atau Tambah item agar RAB tidak bernilai 0 untuk item ini.' })]));
+    }
+    var rows = H.baris.filter(function (o) { return o.gol && (!f.gol || golSama(o.gol, f.gol)) && (!q || o.nama.toLowerCase().indexOf(q) >= 0); });
+    if (!rows.length) { box.appendChild(el('div', { class: 'kosong', text: 'Tidak ada item yang cocok.' })); $('halHss').innerHTML = ''; return; }
+    var nHal = Math.max(1, Math.ceil(rows.length / f.per)); if (f.hal > nHal) f.hal = nHal;
+    var awal = (f.hal - 1) * f.per, tampil = rows.slice(awal, awal + f.per), ubah = adminHss() && bisaKeServer() && !RAB.lihat.bawaan;
+    var tb = el('table', { class: 'tabel-lok tabel-hss' }), th = el('tr');
+    ['Material + size', 'Gol', 'Sat', 'RAB SKK 2021', (RAB.lihat.bawaan ? RabExcel.model.hss.versiDasar : RAB.lihat.versi), ''].forEach(function (k, i) { th.appendChild(el('th', { scope: 'col', class: i === 3 || i === 4 ? 'angka' : '', text: k })); });
+    tb.appendChild(el('thead', {}, [th]));
+    var body = el('tbody');
+    tampil.forEach(function (o) {
+      var beda = o.diubah && o.harga !== o.dasar;
+      body.appendChild(el('tr', { class: o.baru ? 'baru' : '' }, [
+        el('td', { 'data-label': 'Material' }, [el('span', { text: o.nama }), o.baru ? el('span', { class: 'sub', text: 'item baru' }) : (beda ? el('span', { class: 'sub', text: 'bawaan ' + fmtHarga(o.dasar) }) : null)]),
+        el('td', { 'data-label': 'Gol', text: o.gol }), el('td', { 'data-label': 'Sat', text: o.sat }),
+        el('td', { 'data-label': 'RAB SKK 2021', class: 'angka', text: o.skk2021 === null || o.skk2021 === undefined ? '-' : fmtHarga(o.skk2021) }),
+        el('td', { 'data-label': 'Harga', class: 'angka' + (beda ? ' berubah' : ''), text: o.harga === null || o.harga === undefined || o.harga === '' ? 'belum ada' : fmtHarga(o.harga) }),
+        el('td', { class: 'aksi-baris' }, [ubah ? el('button', { class: 'btn sek kecil-btn', type: 'button', 'aria-label': 'Ubah harga ' + o.nama, text: 'Ubah', onclick: function () { ubahItemHss(o); } }) : null])
+      ]));
+    });
+    tb.appendChild(body); box.appendChild(tb);
+    var hl = $('halHss'); hl.innerHTML = '';
+    hl.appendChild(el('span', { class: 'kecil', text: 'Menampilkan ' + (awal + 1) + '–' + (awal + tampil.length) + ' dari ' + rows.length + ' item. Nama item harus sama persis dengan nama di blok RAB agar harganya terbaca.' }));
+    var g = el('div', { class: 'hal-tombol' });
+    if (ubah) g.appendChild(el('button', { class: 'btn sek', type: 'button', text: '+ Tambah item', onclick: function () { ubahItemHss(null); } }));
+    if (nHal > 1) {
+      g.appendChild(el('button', { class: 'btn sek', disabled: f.hal <= 1, text: '‹ Sebelumnya', onclick: function () { f.hal--; isiHss(); } }));
+      g.appendChild(el('span', { class: 'kecil', text: 'Hal. ' + f.hal + ' / ' + nHal }));
+      g.appendChild(el('button', { class: 'btn sek', disabled: f.hal >= nHal, text: 'Berikutnya ›', onclick: function () { f.hal++; isiHss(); } }));
+    }
+    hl.appendChild(g);
+  }
+  /* daftar lengkap versi yang dilihat sebagai item untuk server */
+  function itemDariHarga(H) { return H.baris.filter(function (o) { return o.gol; }).map(function (o) { return { nama: o.nama, gol: String(o.gol).toUpperCase(), sat: o.sat || '', harga: o.harga === null || o.harga === undefined ? '' : o.harga, ket: o.ket || '' }; }); }
+  function setelahServer(d, pesan) {
+    RAB.hss = { aktif: d.aktif, versi: d.versi, item: d.aktif === d.dimuat ? d.item : (RAB.hss.aktif === d.aktif ? RAB.hss.item : []) };
+    var lanjut = (d.aktif && d.aktif !== d.dimuat) ? Sync.api('hssAmbil', {}).then(function (a) { RAB.hss = a; }) : Promise.resolve();
+    return lanjut.then(function () { return DB.put('meta', 'hss', RAB.hss); }).then(function () { RAB.harga = hargaAktif(); if (pesan) toast(pesan); return tampilVersi(d.dimuat || ''); });
+  }
+  function mintaTeks(judul, label, nilai) {
+    return new Promise(function (ok) {
+      var inp = el('input', { value: nilai || '', maxlength: 60 }), latar;
+      function tutup(v) { latar.remove(); ok(v); }
+      latar = el('div', { class: 'tanya', role: 'dialog', 'aria-modal': 'true' }, [el('div', { class: 'tanya-isi form' }, [
+        el('p', { text: judul }), el('label', {}, [label, inp]),
+        el('div', { class: 'aksi' }, [el('button', { class: 'btn', type: 'button', text: 'Lanjut', onclick: function () { tutup(inp.value.trim()); } }), el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: function () { tutup(null); } })])])]);
+      document.body.appendChild(latar); inp.focus(); inp.select();
+    });
+  }
+  function salinVersi() {
+    var dasar = RAB.lihat;
+    mintaTeks('Salin "' + (dasar.bawaan ? RabExcel.model.hss.versiDasar : dasar.versi) + '" menjadi versi baru yang bisa diubah per item.', 'Nama versi baru', 'RAB HSS ' + new Date().getFullYear()).then(function (nama) {
+      if (!nama) return;
+      if (nama === RabExcel.model.hss.versiDasar || (RAB.hss.versi || []).some(function (v) { return v.versi === nama; })) { toast('Nama versi ' + nama + ' sudah ada.'); return; }
+      return Sync.api('hssSimpanVersi', { versi: nama, sumber: 'salinan ' + (dasar.bawaan ? RabExcel.model.hss.versiDasar : dasar.versi), item: itemDariHarga(dasar.harga), aktifkan: false })
+        .then(function (d) { return setelahServer(d, 'Versi ' + nama + ' dibuat. Pilih "Pakai versi ini untuk RAB" bila sudah siap.'); });
+    }).catch(function (e) { toast('Gagal membuat versi: ' + e.message); });
+  }
+  function aktifkanVersi(v) {
+    tanya('Pakai ' + (v || RabExcel.model.hss.versiDasar + ' (bawaan)') + ' untuk semua RAB yang diunduh sesudah ini? RAB yang sudah diunduh tidak berubah.', 'Ya, pakai').then(function (ok) {
+      if (!ok) return;
+      return Sync.api('hssAktifkan', { versi: v }).then(function (d) { d.dimuat = v; return setelahServer(d, 'Harga untuk RAB: ' + (v || RabExcel.model.hss.versiDasar)); });
+    }).catch(function (e) { toast('Gagal: ' + e.message); });
+  }
+  function hapusVersi(v) {
+    tanya('Hapus versi harga ' + v + '? Data harganya hilang dari server dan tidak bisa dikembalikan.', 'Hapus').then(function (ok) {
+      if (!ok) return;
+      return Sync.api('hssHapusVersi', { versi: v }).then(function (d) { d.dimuat = d.aktif; return setelahServer(d, 'Versi ' + v + ' dihapus.'); });
+    }).catch(function (e) { toast('Gagal menghapus: ' + e.message); });
+  }
+  function ubahItemHss(o) {
+    var baru = !o, f = el('form', { class: 'form' });
+    var nm = el('input', { name: 'nama', value: o ? o.nama : '', disabled: !baru, required: true, maxlength: 300 });
+    var gol = el('select', { name: 'gol' }); ['MDU-KD', 'MDU', 'HDW', 'JASA'].forEach(function (g) { gol.appendChild(el('option', { value: g, text: g, selected: o && String(o.gol).toUpperCase() === g })); });
+    var sat = el('input', { name: 'sat', value: o ? o.sat : '', maxlength: 30 });
+    var hr = el('input', { name: 'harga', type: 'number', min: 0, step: 'any', value: o && o.harga !== null && o.harga !== undefined ? o.harga : '', inputmode: 'decimal', required: true });
+    f.appendChild(el('h2', { text: baru ? 'Tambah item harga' : 'Ubah harga' }));
+    f.appendChild(el('p', { class: 'kecil', text: 'Versi ' + RAB.lihat.versi + '. ' + (baru ? 'Nama harus sama persis dengan nama item di blok RAB.' : (o.dasar !== null && o.dasar !== undefined ? 'Harga bawaan template: ' + fmtHarga(o.dasar) : '')) }));
+    [['Material + size', nm], ['Golongan', gol], ['Satuan', sat], ['Harga (Rp)', hr]].forEach(function (x) { f.appendChild(el('label', {}, [x[0], x[1]])); });
+    f.appendChild(el('div', { class: 'aksi-bawah' }, [el('button', { class: 'btn', type: 'submit', text: 'Simpan' }), el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: tutupSheet })]));
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var it = { nama: nm.value.trim(), gol: gol.value, sat: sat.value.trim(), harga: Number(hr.value), ket: o ? o.ket || '' : '' };
+      if (!it.nama || !(it.harga >= 0)) { toast('Nama dan harga wajib diisi.'); return; }
+      Sync.api('hssUbahItem', { versi: RAB.lihat.versi, item: it }).then(function () {
+        tutupSheet();
+        var v = RAB.lihat.versi;
+        return Sync.api('hssAmbil', { versi: v }).then(function (d) { return setelahServer(d, 'Harga ' + it.nama + ' disimpan.'); });
+      }).catch(function (er) { toast('Gagal menyimpan: ' + er.message); });
+    });
+    bukaSheet(f);
+  }
+  function eksporHss() {
+    var H = RAB.lihat.harga, v = RAB.lihat.bawaan ? RabExcel.model.hss.versiDasar : RAB.lihat.versi;
+    var sel = function (s) { s = String(s === null || s === undefined ? '' : s); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    var baris = [['MATERIAL + SIZE', 'GOL', 'SAT', 'RAB SKK 2021', v, 'KETERANGAN'].join(';')];
+    H.baris.filter(function (o) { return o.gol; }).forEach(function (o) { baris.push([o.nama, o.gol, o.sat, o.skk2021 === null || o.skk2021 === undefined ? '' : String(o.skk2021).replace('.', ','), o.harga === null || o.harga === undefined ? '' : String(o.harga).replace('.', ','), o.ket].map(sel).join(';')); });
+    unduh('Harga Satuan ' + v.replace(/[^\p{L}\p{N} ._-]+/gu, ' ') + '.csv', new Blob(['\ufeff' + baris.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  }
+  /* impor HSS baru: baca sheet HARGA SATUAN dari Excel, pilih kolom harga, tampilkan perbedaan, simpan sebagai versi */
+  $('fImporHss').addEventListener('change', function () {
+    var file = this.files && this.files[0]; if (!file) return;
+    if (file.size > 40 * 1024 * 1024) { toast('Berkas terlalu besar (maks. 40 MB).'); return; }
+    toast('Membaca ' + file.name + '...');
+    file.arrayBuffer().then(function (buf) { return RabExcel.bacaHssExcel(buf); }).then(function (hasil) {
+      if (!hasil.baris.length) throw new Error('tidak ada item harga yang terbaca di sheet ' + hasil.lembar + '.');
+      if (!hasil.kolomHarga.length) throw new Error('kolom harga tidak ditemukan.');
+      var pilih = hasil.kolomHarga.length === 1 ? Promise.resolve(hasil.kolomHarga[0].kol)
+        : pilihan('Sheet ' + hasil.lembar + ' punya beberapa kolom harga. Kolom mana yang menjadi HSS baru?', hasil.kolomHarga.slice().reverse().map(function (k) { return [k.kol, k.judul + ' (kolom ' + k.kol + ')']; }));
+      return pilih.then(function (kol) {
+        if (!kol) return;
+        var judul = (hasil.kolomHarga.filter(function (k) { return k.kol === kol; })[0] || {}).judul || '';
+        var item = hasil.baris.filter(function (b) { return kol in b.harga; }).map(function (b) { return { nama: b.nama, gol: b.gol === 'MDU' ? 'MDU' : b.gol, sat: b.sat, harga: b.harga[kol], ket: b.ket }; });
+        var acuan = hargaAktif(), beda = RabExcel.bandingkan(acuan, item);
+        return tinjauImpor(file.name, hasil.lembar, judul, item, beda, acuan.versi);
+      });
+    }).catch(function (e) { toast('Impor gagal: ' + e.message); });
+  });
+  function tinjauImpor(berkas, lembar, judul, item, beda, acuan) {
+    var w = el('div', { class: 'form' });
+    w.appendChild(el('h2', { text: 'Tinjau HSS baru' }));
+    w.appendChild(el('p', { class: 'kecil', text: berkas + ' · sheet ' + lembar + ' · kolom ' + judul + ' · ' + fmt(item.length, 0) + ' item. Dibandingkan dengan harga yang sekarang dipakai (' + acuan + ').' }));
+    var rk = el('div', { class: 'ringkas ringkas-impor' });
+    [['Naik', beda.naik.length], ['Turun', beda.turun.length], ['Item baru', beda.baru.length], ['Tetap', beda.tetap]].forEach(function (x) { rk.appendChild(el('div', { class: 'stat' }, [el('span', { text: x[0] }), el('b', { text: fmt(x[1], 0) })])); });
+    w.appendChild(rk);
+    function contoh(judulDaftar, daftar, fn) {
+      if (!daftar.length) return;
+      var ul = el('ul', { class: 'daftar-beda' });
+      daftar.slice(0, 8).forEach(function (o) { ul.appendChild(el('li', { text: fn(o) })); });
+      if (daftar.length > 8) ul.appendChild(el('li', { class: 'kecil', text: 'dan ' + (daftar.length - 8) + ' lainnya' }));
+      w.appendChild(el('h3', { text: judulDaftar })); w.appendChild(ul);
+    }
+    var pct = function (o) { return o.lama ? ' (' + (o.baru > o.lama ? '+' : '') + fmt((o.baru - o.lama) / o.lama * 100, 1) + '%)' : ''; };
+    contoh('Harga naik', beda.naik.slice().sort(function (a, b) { return (b.baru - b.lama) / (b.lama || 1) - (a.baru - a.lama) / (a.lama || 1); }), function (o) { return o.nama + ': ' + fmtHarga(o.lama) + ' → ' + fmtHarga(o.baru) + pct(o); });
+    contoh('Harga turun', beda.turun, function (o) { return o.nama + ': ' + fmtHarga(o.lama) + ' → ' + fmtHarga(o.baru) + pct(o); });
+    contoh('Item baru', beda.baru, function (o) { return o.nama + ' (' + o.gol + '): ' + fmtHarga(o.harga); });
+    if (beda.hilang.length) w.appendChild(el('p', { class: 'kecil', text: fmt(beda.hilang.length, 0) + ' item bawaan tidak ada di berkas ini dan tetap memakai harga bawaan template.' }));
+    var nama = el('input', { value: 'RAB ' + (judul && !/RAB/i.test(judul) ? judul : (judul || 'HSS ' + new Date().getFullYear())).replace(/^RAB\s+RAB/i, 'RAB'), maxlength: 60, required: true });
+    if (/^RAB/i.test(judul)) nama.value = judul;
+    var aktif = el('input', { type: 'checkbox', checked: true });
+    w.appendChild(el('label', {}, ['Nama versi', nama]));
+    w.appendChild(el('label', { class: 'cek' }, [aktif, 'Langsung pakai untuk RAB yang diunduh sesudah ini']));
+    var bSimpan = el('button', { class: 'btn', type: 'button', text: 'Simpan versi', onclick: function () {
+      var v = nama.value.trim();
+      if (!v) { toast('Isi nama versi.'); return; }
+      if (v === RabExcel.model.hss.versiDasar) { toast('Nama itu dipakai harga bawaan. Pakai nama lain.'); return; }
+      var ganti = (RAB.hss.versi || []).some(function (x) { return x.versi === v; });
+      (ganti ? tanya('Versi ' + v + ' sudah ada. Ganti seluruh isinya dengan berkas ini?', 'Ganti') : Promise.resolve(true)).then(function (ok) {
+        if (!ok) return;
+        bSimpan.disabled = true; bSimpan.textContent = 'Menyimpan...';
+        return Sync.api('hssSimpanVersi', { versi: v, sumber: berkas + ' / ' + lembar + ' / ' + judul, item: item, aktifkan: aktif.checked }).then(function (d) {
+          tutupSheet(); return setelahServer(d, 'Versi ' + v + ' disimpan (' + fmt(item.length, 0) + ' item)' + (aktif.checked ? ' dan dipakai untuk RAB.' : '.'));
+        });
+      }).catch(function (e) { bSimpan.disabled = false; bSimpan.textContent = 'Simpan versi'; toast('Gagal menyimpan: ' + e.message); });
+    } });
+    w.appendChild(el('div', { class: 'aksi-bawah' }, [bSimpan, el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: tutupSheet })]));
+    bukaSheet(w, true);
   }
 
   /* ---------- mulai ---------- */
