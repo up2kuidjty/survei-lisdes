@@ -576,3 +576,30 @@ table{border-collapse:collapse;width:100%}
   .side-nav button{padding:6px 4px;gap:3px;font-size:12px}
   .side-nav button svg{width:34px;height:34px;padding:7px}
 }
+/* monitoring biaya RAB */
+.monitor-rab{margin-bottom:16px}
+.judul-monitor{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.judul-monitor h2{margin:0;font-size:18px}
+.kartu-monitor{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.kartu-biaya{border-radius:14px;padding:12px 14px;background:var(--panel);border-left:5px solid var(--w,#999);display:flex;flex-direction:column;gap:2px}
+.kartu-biaya span{font-size:12.5px;color:var(--abu)}
+.kartu-biaya b{font-size:20px;color:var(--tinta)}
+.kartu-biaya i{font-style:normal;font-size:12px;color:var(--abu)}
+.k-mdu{--w:#5236e6}.k-hdw{--w:#2f80ff}.k-jasa{--w:#14a38b}.k-slo{--w:#e0a100}.k-ppn{--w:#8a8fa8}.k-total{--w:#1f2140}
+.kartu-biaya.k-total{background:var(--mint-s)}
+.komposisi{display:flex;flex-direction:column;gap:8px}
+.baris-komp{display:grid;grid-template-columns:200px 1fr 150px;align-items:center;gap:12px;font-size:13.5px}
+.baris-komp.total{font-weight:650}
+.batang{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--panel)}
+.batang i{display:block;height:100%;background:var(--w)}
+.legenda-komp{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--abu);align-items:center}
+.legenda-komp span{display:inline-flex;align-items:center;gap:6px}
+.legenda-komp i{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--w)}
+.tabel-rab td.tebal{font-weight:650}
+.tabel-rab tfoot td{font-weight:650;background:var(--panel);padding:12px 14px;border-top:1px solid var(--garis)}
+@media (max-width:1200px){ .kartu-monitor{grid-template-columns:repeat(3,minmax(0,1fr))} }
+@media (max-width:699px){ .kartu-monitor{grid-template-columns:repeat(2,minmax(0,1fr))} .baris-komp{grid-template-columns:1fr;gap:4px} }
+@media (min-width:900px){ #vRab .panel-tabel.lebar{height:auto;margin:0 0 16px} }
+#isiRab{overflow-x:auto}
+@media (min-width:900px){ .tabel-rab{min-width:1040px} .tabel-rab td:nth-child(2){min-width:230px} .tabel-rab td,.tabel-rab th{padding-left:10px;padding-right:10px} }
+@media (min-width:900px){ .tabel-rab td:nth-child(4){white-space:nowrap} .tabel-rab td:nth-child(2){min-width:200px} }

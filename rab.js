@@ -13,12 +13,19 @@
  * Berjalan di browser (window.RabExcel) dan di Node untuk pengujian (module.exports).
  */
 (function (root, factory) {
-  var M = (typeof RAB_MODEL !== 'undefined') ? RAB_MODEL : (typeof require === 'function' ? require('./rab-model.js') : null);
-  var P = (typeof RabPeta !== 'undefined') ? RabPeta : (typeof require === 'function' ? require('./rab-peta.js') : null);
-  var api = factory(M, P);
+  // model dan peta dicari saat dipakai, bukan saat berkas dimuat (urutan file di Apps Script tidak dijamin)
+  function cari() {
+    return {
+      M: (typeof RAB_MODEL !== 'undefined') ? RAB_MODEL : (typeof require === 'function' ? require('./rab-model.js') : null),
+      P: (typeof RabPeta !== 'undefined') ? RabPeta : (typeof require === 'function' ? require('./rab-peta.js') : null)
+    };
+  }
+  var api = factory(cari);
   if (typeof module === 'object' && module.exports) module.exports = api; else root.RabExcel = api;
-})(this, function (M, P) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (cari) {
   'use strict';
+  var M = null, P = null;
+  function siap() { if (!M || !P) { var c = cari(); M = c.M; P = c.P; } if (!M) throw new Error('Model RAB belum dimuat.'); }
   var LEMBAR = { '1F': 'REKAP KONSTRUKSI 1 FASE', '3F': 'REKAP KONSTRUKSI 3 FASE' };
   var NODE = typeof window === 'undefined' && typeof require === 'function';
 
@@ -162,6 +169,7 @@
   /* Daftar harga dasar dari template (RAB HSS 2024), bisa ditimpa versi HSS aktif dari server.
    * hss: { versi, item: [{nama, gol, sat, harga, ket}] } atau null. Hasil: { versi, baris: [{baris,nama,gol,sat,harga,skk2021,ket,baru}], peta, galat } */
   function susunHarga(hss) {
+    siap();
     var K = M.hss, peta = {}, longgar = {}, baris = [], galat = [];
     K.item.forEach(function (r) {
       var o = { baris: r[0], no: r[1], nama: r[2], gol: r[3], sat: r[4], skk2021: r[5], harga: r[6], ket: r[7], dasar: r[6] };
@@ -192,6 +200,7 @@
   /* ================= isian dari data survei ================= */
   /* doc: dokumen lokasi aplikasi; idn: isian menu RAB. Hasil: { isian:{'1F':{baris:q},'3F':{...}}, item, km, tanpaBaris:[] } */
   function siapkanIsian(doc, idn) {
+    siap();
     idn = idn || {};
     var pr = P.petaRekap(doc), isian = { '1F': {}, '3F': {} }, tanpaBaris = [];
     pr.item.forEach(function (it) {
@@ -228,6 +237,7 @@
   }
   /* Hasil: { mdu, hdw, jasa, slo, jumlah, ppn, total, baris:[{r,nama,kode,vol,harga,gol,biaya}], tanpaHarga:[] } */
   function hitung(isian, harga) {
+    siap();
     harga = harga || susunHarga(null);
     var R = M.rab, rumus = {}, memo = {};
     R.baris.forEach(function (b) { rumus[b[0]] = b; });
@@ -237,6 +247,8 @@
       return (memo[r] = b ? nilaiRumus(b[3], isian, F) : 0);
     }
     var h = { mdu: 0, hdw: 0, jasa: 0 }, rinci = [], tanpa = {}, kepala = '';
+    var seg = { JTM: { mdu: 0, hdw: 0, jasa: 0 }, JTR: { mdu: 0, hdw: 0, jasa: 0 }, GARDU: { mdu: 0, hdw: 0, jasa: 0 } };
+    function segOf(r) { for (var i = 0; i < R.segmen.length; i++) { var s = R.segmen[i]; if (r >= s[1] && r <= s[2]) return seg[s[0]]; } return null; }
     R.baris.forEach(function (b) {
       var vol = F(b[0]);
       if (b[1] === '+') kepala = b[2];
@@ -248,13 +260,16 @@
         return;
       }
       var biaya = vol * Number(o.harga), g = String(o.gol || '').toUpperCase();
-      if (g === 'MDU' || g === 'MDU-KD') h.mdu += biaya; else if (g === 'HDW') h.hdw += biaya; else if (g === 'JASA') h.jasa += biaya; else biaya = 0;
+      var sg = segOf(b[0]), kol = (g === 'MDU' || g === 'MDU-KD') ? 'mdu' : (g === 'HDW' ? 'hdw' : (g === 'JASA' ? 'jasa' : null));
+      if (kol) { h[kol] += biaya; if (sg) sg[kol] += biaya; } else biaya = 0;
       if (b[1] !== '+') rinci.push({ r: b[0], nama: b[2], blok: kepala, vol: vol, harga: Number(o.harga), gol: g, biaya: biaya });
     });
     var slo = harga.peta[kunci('Sertifikasi Laik Operasi')], tarif = slo ? Number(slo.harga) || 0 : 0;
     var sebelum = h.mdu + h.hdw + h.jasa, nslo = tarif * sebelum;
     var jumlahTotal = sebelum + nslo, ppn = jumlahTotal * 0.11;
+    var ss = segOf(R.slo); if (ss) ss.jasa += nslo; // baris SLO masuk ringkasan JTR di template
     return {
+      seg: seg, mduSaja: h.mdu, hdwSaja: h.hdw, jasaSaja: h.jasa,
       mdu: h.mdu, hdw: h.hdw, jasa: h.jasa + nslo, slo: nslo, tarifSlo: tarif, jumlah: jumlahTotal, ppn: ppn, total: jumlahTotal + ppn,
       baris: rinci, tanpaHarga: Object.keys(tanpa).map(function (n) { return { nama: n, blok: tanpa[n].filter(function (v, i, a) { return a.indexOf(v) === i; }) }; })
     };
@@ -263,6 +278,7 @@
   /* ================= pembuat berkas ================= */
   /* tpl: ArrayBuffer rab-induk.xlsx; data: { isian, idn, harga (hasil susunHarga) } -> Promise<Uint8Array> */
   function buatXlsx(tpl, data) {
+    siap();
     var ent = bacaZip(tpl), idn = data.idn || {}, harga = data.harga || susunHarga(null), isian = data.isian;
     var ubah = {};
     var L = M.lembar;
@@ -278,9 +294,9 @@
     // --- DETAIL USULAN ---
     var km = data.km || {}, th = Number(idn.tahun) || new Date().getFullYear();
     var nilaiDu = {
-      D4: idn.uid || 'JTY', D6: idn.program || 'Program Listrik Pedesaan', D8: idn.no_prk || '', B9: idn.prefix_prk || (th + '.DJTY.36.'),
-      D20: idn.kegiatan || ('PEMBANGUNAN JARINGAN LISTRIK PEDESAAN TERSEBAR PROVINSI JAWA TENGAH & D.I. YOGYAKARTA TAHUN ' + th),
-      D56: th, D57: idn.tgl_up3 || '', D58: idn.tgl_uid || '', D59: idn.sumber_dana || 'APLN', D60: th, D61: String(th),
+      D4: idn.uid || 'JAWA TENGAH', D6: idn.program || 'Program Listrik Pedesaan', D8: idn.no_prk || '', B9: idn.prefix_prk || (th + '.DJTY.36.'),
+      D20: idn.kegiatan || ('PEMBANGUNAN JARINGAN LISTRIK PEDESAAN TERSEBAR PROVINSI JAWA TENGAH TAHUN ' + th),
+      D56: th, D57: idn.tgl_up3 || '', D58: idn.tgl_uid || '', D59: idn.sumber_dana || 'APBN', D60: th, D61: String(th),
       J42: bulat3((km.a3c_3f_n || 0) + (km.a3c_3f || 0)), J43: bulat3((km.a3c_1f_n || 0) + (km.a3c_1f || 0)),
       J44: Number(idn.jml_trafo) || null, J45: Number(idn.daya_trafo) || null, J46: bulat3((km.lvtc_1f || 0) + (km.lvtc_3f || 0)),
       J52: Number(idn.capel) || null, I55: harga.versi
@@ -399,15 +415,61 @@
     return out;
   }
 
+  /* Isian DETAIL USULAN satu lokasi: simpanan server/perangkat (sv) dilengkapi nilai bawaan.
+   * Dipakai sama persis di perangkat dan di server supaya nilai RAB di semua menu sama. */
+  var SUMBER_DANA = ['APBN', 'APLN', 'PMN', 'ADB LOAN'];
+  function identitas(doc, sv) {
+    sv = sv || {}; var l = doc.lokasi || {};
+    var aktif = (doc.tiang || []).filter(function (t) { return !t.dihapus && t.status_aset !== 'EKSISTING'; });
+    var trafo = aktif.filter(function (t) { return Number(t.trafo_kva) > 0; });
+    var rumah = (doc.rumah || []).filter(function (x) { return !x.dihapus; });
+    var capel = Number(l.capel_manual) > 0 ? Number(l.capel_manual) : rumah.filter(function (x) { return x.status === 'CALON'; }).length;
+    var kosong = function (v) { return v === '' || v === null || v === undefined; };
+    return {
+      no_prk: sv.no_prk || '', tahun: Number(sv.tahun) || Number(l.tahun) || new Date().getFullYear(), tgl_up3: sv.tgl_up3 || '', tgl_uid: sv.tgl_uid || '',
+      sumber_dana: sv.sumber_dana || 'APBN', transport_rit: kosong(sv.transport_rit) ? 1 : Number(sv.transport_rit),
+      capel: kosong(sv.capel) ? capel : Number(sv.capel), catatan: sv.catatan || '',
+      jml_trafo: trafo.length, daya_trafo: trafo.reduce(function (s, t) { return s + (Number(t.trafo_kva) || 0); }, 0)
+    };
+  }
+  /* Kebutuhan biaya untuk Rekap Lokasi / Rekap Material UP3 / dasbor, persis seperti ringkasan
+   * "Biaya MDU ... Biaya Gardu" di bawah sheet RAB (template): semua angka TERMASUK PPN 11%.
+   * Juga rincian RAB sebelum PPN (rab_*). */
+  function biayaRekap(doc, sv, harga) {
+    siap();
+    var idn = identitas(doc, sv), isi = siapkanIsian(doc, idn), h = hitung(isi.isian, harga || susunHarga(null)), p = 1.11, s = h.seg;
+    var bulat = Math.round;
+    var o = {
+      b_mdu: bulat(h.mduSaja * p),
+      b_jtm: bulat((s.JTM.hdw + s.JTM.jasa) * p),
+      b_jtr: bulat((s.JTR.hdw + s.JTR.jasa - h.slo) * p),
+      b_gardu: bulat((s.GARDU.hdw + s.GARDU.jasa) * p),
+      b_slo: bulat(h.slo * p),
+      biaya_jtm: bulat((s.JTM.mdu + s.JTM.hdw + s.JTM.jasa) * p),
+      biaya_jtr: bulat((s.JTR.mdu + s.JTR.hdw + s.JTR.jasa) * p),
+      biaya_gardu: bulat((s.GARDU.mdu + s.GARDU.hdw + s.GARDU.jasa) * p),
+      b_total: bulat(h.total),
+      b_hdw: bulat(h.hdw * p), b_jasa: bulat(h.jasa * p), slo_persen: h.tarifSlo * 100,
+      // rincian sebelum PPN per segmen, tanpa SLO (laporan menambahkan SLO dan PPN sendiri)
+      seg: { JTM: [s.JTM.mdu, s.JTM.hdw, s.JTM.jasa].map(bulat), JTR: [s.JTR.mdu, s.JTR.hdw, s.JTR.jasa - h.slo].map(bulat), GARDU: [s.GARDU.mdu, s.GARDU.hdw, s.GARDU.jasa].map(bulat) },
+      rab_mdu: bulat(h.mdu), rab_hdw: bulat(h.hdw), rab_jasa: bulat(h.jasa), rab_slo: bulat(h.slo), rab_jumlah: bulat(h.jumlah), rab_ppn: bulat(h.ppn), rab_total: bulat(h.total),
+      rab_tanpa_harga: h.tanpaHarga.length, hss_versi: (harga || {}).versi || M.hss.versiDasar, termasuk_ppn: true
+    };
+    return o;
+  }
+
   /* Blok tambahan (komposisi Standar PRK, kuning di RAB) yang terpakai: [{nama, vol}] */
   function blokTambahanTerpakai(isian) {
+    siap();
     var F = hitungVolumeBlok(isian), nama = {};
     M.rab.baris.forEach(function (b) { nama[b[0]] = b[2]; });
     return M.rab.blokTambahan.filter(function (b) { return F(b[0]) > 0; }).map(function (b) { return { nama: nama[b[0]], vol: F(b[0]) }; });
   }
 
-  return {
-    model: M, blokTambahanTerpakai: blokTambahanTerpakai, susunHarga: susunHarga, siapkanIsian: siapkanIsian, hitung: hitung, buatXlsx: buatXlsx,
+  var api = {
+    identitas: identitas, biayaRekap: biayaRekap, SUMBER_DANA: SUMBER_DANA, blokTambahanTerpakai: blokTambahanTerpakai, susunHarga: susunHarga, siapkanIsian: siapkanIsian, hitung: hitung, buatXlsx: buatXlsx,
     bacaHssExcel: bacaHssExcel, bandingkan: bandingkan, _uji: { tulisSel: tulisSel, sembunyikan: sembunyikan, bacaZip: bacaZip, nilaiRumus: nilaiRumus }
   };
+  Object.defineProperty(api, 'model', { enumerable: true, get: function () { siap(); return M; } });
+  return api;
 });

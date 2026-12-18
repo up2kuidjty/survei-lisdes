@@ -2,8 +2,8 @@
  * sw.js — service worker: cangkang aplikasi tersedia tanpa sinyal, ubin peta yang pernah dilihat disimpan.
  * Ubah VERSI setiap kali berkas aplikasi diperbarui agar perangkat mengambil versi baru.
  */
-var VERSI = 'lisdes-v1.1.0';
-var CANGKANG = ['./', 'index.html', 'app.css', 'app.js', 'rules.js', 'lembar.js', 'latar.js', 'logo-pln.js', 'logo-danantara.js', 'xlsx-lembar.js', 'db.js', 'sync.js', 'config.js', 'bawaan.js', 'master.js', 'rab-peta.js', 'rab.js', 'manifest.json',
+var VERSI = 'lisdes-v1.2.0';
+var CANGKANG = ['./', 'index.html', 'app.css', 'app.js', 'rules.js', 'lembar.js', 'latar.js', 'logo-pln.js', 'logo-danantara.js', 'xlsx-lembar.js', 'db.js', 'sync.js', 'config.js', 'bawaan.js', 'master.js', 'rab-peta.js', 'rab-model.js', 'rab.js', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/qrcode/qrcode.js', 'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js',
   'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png', 'vendor/leaflet/images/marker-icon.png', 'vendor/leaflet/images/marker-icon-2x.png', 'vendor/leaflet/images/marker-shadow.png'];

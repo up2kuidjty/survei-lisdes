@@ -4,17 +4,20 @@
  * Dipakai di browser (window.RabPeta) dan di Apps Script / Node (module.exports).
  */
 (function (root, factory) {
-  var R = (typeof Rules !== 'undefined') ? Rules : (typeof require === 'function' ? require('./rules.js') : null);
-  var api = factory(R);
+  // Rules dicari saat dipakai (urutan file di Apps Script tidak dijamin)
+  var api = factory(function () { return (typeof Rules !== 'undefined') ? Rules : (typeof require === 'function' ? require('./rules.js') : null); });
   if (typeof module === 'object' && module.exports) module.exports = api; else root.RabPeta = api;
-})(this, function (R) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (cariRules) {
   'use strict';
+  var R = null;
+  function siap() { if (!R) R = cariRules(); }
 
   var TIANG = { '9-200': 'Tiang Beton 9M-200 daN+E', '12-200': 'Tiang Beton 12M-200 daN+E', '12-350': 'Tiang Beton 12M-350 daN+E', '14-350': 'Tiang Beton 14M-350 daN+E' };
   // kode aplikasi yang namanya berbeda di template rekap
   var ALIAS = { 'CM2-12A': 'CM2-12.A', 'SM2-12A': 'SM2-12.A', 'SA6-N': 'SA-N', 'CJ6-X': 'CJ6X', 'SJ6-X': 'SJ6X' };
 
   function infoTiang(t, idx) {
+    siap();
     var adj = (idx.adj[t.id] || []).map(function (x) { return x.g.jenis; });
     var J = R.JENIS;
     return {
@@ -61,6 +64,7 @@
 
   /* hasil: { item: [{lembar, seksi, nama, kode, q}], penghantar: {...km}, ringkas } */
   function petaRekap(doc) {
+    siap();
     var idx = R.indeks(doc), item = {}, kodeTanpaHarga = [];
     function tambah(tp, kode, q) {
       var kunci = tp.lembar + '|' + tp.seksi + '|' + tp.nama;
