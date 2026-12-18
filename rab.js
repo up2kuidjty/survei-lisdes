@@ -419,6 +419,7 @@
    * Dipakai sama persis di perangkat dan di server supaya nilai RAB di semua menu sama. */
   var SUMBER_DANA = ['APBN', 'APLN', 'PMN', 'ADB LOAN'];
   function identitas(doc, sv) {
+    siap();
     sv = sv || {}; var l = doc.lokasi || {};
     var aktif = (doc.tiang || []).filter(function (t) { return !t.dihapus && t.status_aset !== 'EKSISTING'; });
     var trafo = aktif.filter(function (t) { return Number(t.trafo_kva) > 0; });
@@ -426,7 +427,7 @@
     var capel = Number(l.capel_manual) > 0 ? Number(l.capel_manual) : rumah.filter(function (x) { return x.status === 'CALON'; }).length;
     var kosong = function (v) { return v === '' || v === null || v === undefined; };
     return {
-      no_prk: sv.no_prk || '', tahun: Number(sv.tahun) || Number(l.tahun) || new Date().getFullYear(), tgl_up3: sv.tgl_up3 || '', tgl_uid: sv.tgl_uid || '',
+      no_prk: sv.no_prk || '', tahun: Number(sv.tahun) || (P && P.tahunProgram ? P.tahunProgram(l) : 0) || Number(l.tahun_program) || new Date().getFullYear(), tgl_up3: sv.tgl_up3 || '', tgl_uid: sv.tgl_uid || '',
       sumber_dana: sv.sumber_dana || 'APBN', transport_rit: kosong(sv.transport_rit) ? 1 : Number(sv.transport_rit),
       capel: kosong(sv.capel) ? capel : Number(sv.capel), catatan: sv.catatan || '',
       jml_trafo: trafo.length, daya_trafo: trafo.reduce(function (s, t) { return s + (Number(t.trafo_kva) || 0); }, 0)

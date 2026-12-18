@@ -46,7 +46,16 @@ var DB = (function () {
     if (!db) return Promise.resolve(Object.keys(mem[store]).map(function (k) { return clone(mem[store][k]); }));
     return tx(store, 'readonly', function (s) { return s.getAll(); });
   }
+  /* hapus semua isi toko yang memenuhi syarat (dipakai saat lokasi dihapus: foto-fotonya ikut dibuang) */
+  function hapusJika(store, syarat) {
+    if (!db) { var n = 0; Object.keys(mem[store]).forEach(function (k) { if (syarat(mem[store][k], k)) { delete mem[store][k]; n++; } }); return Promise.resolve(n); }
+    return new Promise(function (ok, gagal) {
+      var t = db.transaction(store, 'readwrite'), s = t.objectStore(store), n = 0, c = s.openCursor();
+      c.onsuccess = function () { var cur = c.result; if (!cur) return; if (syarat(cur.value, cur.key)) { cur.delete(); n++; } cur.continue(); };
+      t.oncomplete = function () { ok(n); }; t.onerror = function () { gagal(t.error); };
+    });
+  }
   function clone(v) { return v === undefined ? undefined : (v instanceof Blob ? v : JSON.parse(JSON.stringify(v))); }
 
-  return { buka: buka, get: get, put: put, del: del, all: all, pakaiMemori: function () { return !db; } };
+  return { buka: buka, get: get, put: put, del: del, all: all, hapusJika: hapusJika, pakaiMemori: function () { return !db; } };
 })();

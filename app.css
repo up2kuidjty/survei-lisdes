@@ -603,3 +603,14 @@ table{border-collapse:collapse;width:100%}
 #isiRab{overflow-x:auto}
 @media (min-width:900px){ .tabel-rab{min-width:1040px} .tabel-rab td:nth-child(2){min-width:230px} .tabel-rab td,.tabel-rab th{padding-left:10px;padding-right:10px} }
 @media (min-width:900px){ .tabel-rab td:nth-child(4){white-space:nowrap} .tabel-rab td:nth-child(2){min-width:200px} }
+.tanya-isi p{white-space:pre-line}
+.pilih-tahun{border:0;background:#ffffff26;color:#fff;border-radius:999px;padding:0 12px;font-size:13px;min-height:38px;font-weight:650;margin-right:8px;max-width:230px}
+.pilih-tahun option{color:var(--tinta)}
+body.masuk .pilih-tahun{background:#fff;color:var(--t8);box-shadow:var(--bayang)}
+body.mode-arsip .pilih-tahun{background:#fff4e0;color:#8a4b00}
+@media (max-width:699px){ .pilih-tahun{max-width:130px;padding:0 8px;font-size:12px} }
+.pita-arsip{background:#fff4e0;color:#7a4300;border-radius:12px;padding:10px 14px;font-size:13.5px;margin:0 0 12px}
+.program-hss{margin-bottom:18px}
+.tabel-program td{padding:10px 12px;vertical-align:middle}
+.tabel-program tr.dipilih td{background:var(--mint-s)}
+.tabel-program select{min-height:40px;border:1px solid var(--garis);border-radius:10px;padding:0 10px;font:inherit;font-size:14px;background:#fff;max-width:280px}

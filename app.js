@@ -214,10 +214,86 @@
     });
   }
 
+  /* ---------- hapus lokasi ----------
+   * Lokasi yang sudah ada di server dihapus di server (semua tab terkait, foto Drive ke Sampah) lalu di perangkat.
+   * Lokasi yang belum pernah terkirim cukup dihapus dari perangkat. Perangkat lain menghapus salinannya
+   * saat membuka beranda (daftar lokasiTerhapus). */
+  function bolehHapusLokasi(r) {
+    var p = peranSaya();
+    if (adalahArsip(Number(r.tahun_program || Rules.tahunProgram(r))) && p !== 'ADMIN' && !Sync.modeDemo()) return false;
+    if (['ADMIN', 'VERIFIKATOR', 'MANAGER'].indexOf(p) >= 0 || Sync.modeDemo()) return true;
+    var e = String((Sync.sesi() || {}).email || '').toLowerCase();
+    var milik = !r.dibuat_oleh || String(r.dibuat_oleh).toLowerCase() === e;
+    return milik && ['DRAF', 'DIKEMBALIKAN'].indexOf(r.status_survei || 'DRAF') >= 0;
+  }
+  function bersihkanLokal(id) {
+    return Promise.all([
+      DB.del('docs', id),
+      DB.hapusJika('foto', function (f) { return f && f.lokasi_id === id; }),
+      DB.get('meta', 'antrean').then(function (q) { return DB.put('meta', 'antrean', (q || []).filter(function (x) { return x !== id; })); }),
+      DB.get('meta', 'rabIdentitas').then(function (m) { if (m && m[id]) { delete m[id]; return DB.put('meta', 'rabIdentitas', m); } })
+    ]).then(function () {
+      // antrean foto: buang id foto yang berkasnya sudah tidak ada
+      return DB.get('meta', 'antreanFoto').then(function (q) {
+        return Promise.all((q || []).map(function (fid) { return DB.get('foto', fid).then(function (f) { return f ? fid : null; }); }))
+          .then(function (ada) { return DB.put('meta', 'antreanFoto', ada.filter(Boolean)); });
+      });
+    }).then(function () {
+      if (RAB.idn) delete RAB.idn[id];
+      try { if (localStorage.getItem('lisdes_lokasi_terakhir') === id) localStorage.removeItem('lisdes_lokasi_terakhir'); } catch (e) {}
+      if (S.doc && S.doc.lokasi.id === id) S.doc = null;
+      return Sync.hitungAntrean().then(function () { tampilStatus(Sync.status()); });
+    });
+  }
+  Sync.padaLokasiDihapus = function (id) { return bersihkanLokal(id); };
+  function hapusLokasi(r) {
+    var nama = r.nama || r.dusun || 'lokasi ini', diServer = Number(r.server_rev) > 0 || Number(r._revLokal) > 0 || r._lokal === false;
+    if (diServer && !Sync.modeDemo() && (!navigator.onLine || !Sync.sesi() || Sync.sesi().kedaluwarsa)) {
+      toast('Menghapus lokasi yang sudah ada di server butuh sinyal dan login aktif.'); return;
+    }
+    var rinci = [r.n_tiang ? r.n_tiang + ' tiang' : '', r.n_rumah ? r.n_rumah + ' rumah' : ''].filter(Boolean).join(', ');
+    var pesan = 'Hapus permanen "' + nama + '"' + (r.desa ? ' (' + r.desa + ')' : '') + '?\n\n' +
+      'Ikut terhapus: data lokasi, tiang, gawang, rumah' + (rinci ? ' (' + rinci + ')' : '') + ', konstruksi, foto, Gambar ABD, rekap biaya, dan isian RAB' +
+      (diServer && !Sync.modeDemo() ? ', di server dan di semua perangkat. Foto di Google Drive dipindah ke Sampah.' : ' di perangkat ini (belum pernah terkirim ke server).') +
+      '\n\nTindakan ini tidak bisa dibatalkan dari aplikasi.';
+    tanya(pesan, 'Hapus permanen').then(function (ok) {
+      if (!ok) return;
+      var jalan = (diServer && !Sync.modeDemo()) ? Sync.api('hapusLokasi', { id: r.lokasi_id }) : Promise.resolve({ ok: true, lokal: true });
+      toast('Menghapus ' + nama + '...');
+      return jalan.then(function (h) {
+        return bersihkanLokal(r.lokasi_id).then(function () {
+          var n = h && h.hapus ? Object.keys(h.hapus).reduce(function (s, k) { return s + (Number(h.hapus[k]) || 0); }, 0) : 0;
+          toast(nama + ' dihapus' + (n ? ' (' + n + ' baris di database' + (h.foto_drive ? ', ' + h.foto_drive + ' foto ke Sampah Drive' : '') + ')' : '') + '.');
+          tutupSheet(); beranda();
+        });
+      });
+    }).catch(function (e) { toast('Gagal menghapus: ' + e.message); });
+  }
+  /* lokasi yang dihapus dari perangkat lain: buang salinannya di sini */
+  function sinkronHapusan() {
+    if (Sync.modeDemo() || !navigator.onLine || !Sync.sesi() || Sync.sesi().kedaluwarsa) return Promise.resolve(0);
+    return Sync.api('lokasiTerhapus', {}).then(function (daftar) {
+      var ids = (daftar || []).map(function (x) { return x.lokasi_id; });
+      if (!ids.length) return 0;
+      return semuaDoc().then(function (dd) {
+        var kena = dd.filter(function (d) { return ids.indexOf(d.lokasi.id) >= 0; });
+        return Promise.all(kena.map(function (d) { return bersihkanLokal(d.lokasi.id); })).then(function () { return kena.length; });
+      });
+    }, function () { return 0; });
+  }
+
   /* ---------- beranda ---------- */
   function semuaDoc() { return DB.all('docs').then(function (d) { return (d || []).sort(function (a, b) { return (b.lokasi.updated_at || 0) - (a.lokasi.updated_at || 0); }); }); }
   /* data rekap semua lokasi: hitungan perangkat + baris server (tab RekapLokasi), yang terbaru dipakai */
+  /* baris lokasi tahun program terpilih (S.semuaTahun: tahun-tahun yang ada di data) */
   function muatBaris() {
+    return muatBarisSemua().then(function (h) {
+      var t = {}; h.baris.forEach(function (r) { t[Number(r.tahun_program || Rules.tahunProgram(r))] = 1; });
+      S.semuaTahun = Object.keys(t).map(Number); isiPilihTahun();
+      return { baris: h.baris.filter(sesuaiTahun), semua: h.baris, lokal: h.lokal, server: h.server };
+    });
+  }
+  function muatBarisSemua() {
     return semuaDoc().then(function (lokal) {
       var baris = [], peta = {};
       lokal.forEach(function (d) {
@@ -256,7 +332,8 @@
       });
       dariServer.then(function (h) {
         if (!terlambat || !h.server) return;
-        S.baris = h.baris; // data server datang setelah tampilan awal: segarkan tampilan yang sedang terbuka
+        S.baris = h.baris.filter(sesuaiTahun); // data server datang setelah tampilan awal: segarkan tampilan yang sedang terbuka
+        h = { baris: S.baris };
         if (!$('vHome').hidden) { ringkasan(h.baris); tabelLokasi(); heroHp(h.baris); }
         else if (!$('vLaporan').hidden) isiLaporan();
       });
@@ -266,7 +343,7 @@
   function beranda() {
     hentikanGpsHidup();
     S.doc = null; tutupSheet(); show('vHome');
-    $('hJudul').textContent = 'Lokasi survei'; $('hSub').textContent = 'Dasbor · PLN UP2K Jateng';
+    $('hJudul').textContent = 'Lokasi survei'; $('hSub').textContent = 'Program ' + tahunDipilih() + (adalahArsip(tahunDipilih()) ? ' (arsip)' : '') + ' · PLN UP2K Jateng';
     var ses = Sync.sesi();
     $('infoAkun').textContent = '';
     if (ses) $('infoAkun').appendChild(el('span', {}, [ses.nama + ' (' + ses.email + ') · ', el('a', { href: '#', onclick: function (e) { e.preventDefault(); Sync.keluar().then(halamanLogin); }, text: 'Keluar' })]));
@@ -281,7 +358,10 @@
       if (basi.length) basi.reduce(function (p, r) { return p.then(function () { return tarikServer(r.lokasi_id, true); }); }, Promise.resolve())
         .then(function () { if (!S.doc && !$('vHome').hidden) beranda(); });
       // harga satuan atau isian RAB berubah di server: hitung ulang biaya
-      segarkanRabLatar().then(function (berubah) { if (berubah && !S.doc && !$('vHome').hidden) beranda(); });
+      Promise.all([segarkanRabLatar(), sinkronHapusan()]).then(function (x) {
+        if (x[1]) toast(x[1] + ' lokasi sudah dihapus di server dan dibuang dari perangkat ini.');
+        if ((x[0] || x[1]) && !S.doc && !$('vHome').hidden) beranda();
+      });
     });
     Sync.hitungAntrean().then(function () { tampilStatus(Sync.status()); });
   }
@@ -335,7 +415,7 @@
   function namaOrang(v) { v = String(v || ''); return v.indexOf('@') > 0 ? v.split('@')[0].replace(/[._]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : v; }
   function halamanLaporan() {
     S.doc = null; tutupSheet(); show('vLaporan');
-    $('hJudul').textContent = 'Laporan'; $('hSub').textContent = 'Laporan hasil survei per lokasi';
+    $('hJudul').textContent = 'Laporan'; $('hSub').textContent = 'Program ' + tahunDipilih() + (adalahArsip(tahunDipilih()) ? ' (arsip)' : '') + ' · laporan hasil survei per lokasi';
     $('isiLap').innerHTML = '<p class="kecil" style="padding:14px">Memuat data laporan...</p>';
     muatBaris().then(function (h) {
       S.baris = h.baris;
@@ -577,7 +657,7 @@
   function halamanRekap() {
     if (!bolehMenu('rekap')) { toast('Menu Rekap Lokasi hanya untuk admin dan verifikator.'); beranda(); return; }
     S.doc = null; tutupSheet(); show('vRekap');
-    $('hJudul').textContent = 'Rekap Lokasi'; $('hSub').textContent = 'Data Lokasi · Rekap Material UP3';
+    $('hJudul').textContent = 'Rekap Lokasi'; $('hSub').textContent = 'Program ' + tahunDipilih() + (adalahArsip(tahunDipilih()) ? ' (arsip)' : '') + ' · Data Lokasi · Rekap Material UP3';
     $('isiRekap').innerHTML = '<p class="kecil">Memuat rekap...</p>';
     muatBaris().then(function (h) {
       S.baris = h.baris;
@@ -822,9 +902,8 @@
         el('td', { class: 'aksi-baris' }, [
           el('button', { class: 'ikon-btn', type: 'button', title: 'Buka peta', 'aria-label': 'Buka peta ' + (r.nama || ''), onclick: function (e) { e.stopPropagation(); bukaLokasi(r.lokasi_id); } }, [ikon('M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z')]),
           el('button', { class: 'ikon-btn', type: 'button', title: 'Gambar ABD', 'aria-label': 'Gambar ABD ' + (r.nama || ''), onclick: function (e) { e.stopPropagation(); bukaLokasi(r.lokasi_id, 'tRekap'); } }, [ikon('M5 3h14v18H5zM8 7h8v2H8zm0 4h8v2H8zm0 4h5v2H8z')]),
-          r._lokal ? el('button', { class: 'ikon-btn bahaya', type: 'button', title: 'Hapus dari perangkat', 'aria-label': 'Hapus ' + (r.nama || '') + ' dari perangkat', onclick: function (e) {
-            e.stopPropagation();
-            tanya('Hapus ' + (r.nama || 'lokasi ini') + ' dari perangkat? Data yang sudah terkirim tetap ada di server.', 'Hapus').then(function (v) { if (v) DB.del('docs', r.lokasi_id).then(beranda); });
+          bolehHapusLokasi(r) ? el('button', { class: 'ikon-btn bahaya', type: 'button', title: 'Hapus lokasi', 'aria-label': 'Hapus lokasi ' + (r.nama || ''), onclick: function (e) {
+            e.stopPropagation(); hapusLokasi(r);
           } }, [ikon('M6 7h12l-1 14H7zM9 4h6l1 2H8z')]) : null
         ])
       ]);
@@ -859,8 +938,10 @@
     };
   }
   $('bBaru').addEventListener('click', function () {
+    var thBaru = tahunDipilih();
+    if (adalahArsip(thBaru) && peranSaya() !== 'ADMIN' && !Sync.modeDemo()) { toast('Program ' + thBaru + ' sudah diarsipkan. Pilih program ' + PROG.berjalan + ' di kepala halaman untuk menambah lokasi.'); return; }
     var f = el('form', { class: 'form' });
-    f.appendChild(el('h2', { text: 'Lokasi baru' }));
+    f.appendChild(el('h2', { text: 'Lokasi baru · program ' + thBaru }));
     [['dusun', 'Dusun/Dukuh (misal Kaliori RT14 RW 03)'], ['desa', 'Desa'], ['kecamatan', 'Kecamatan'], ['kabupaten', 'Kabupaten'], ['ulp', 'ULP'], ['up3', 'UP3']].forEach(function (x) {
       f.appendChild(el('label', {}, [x[1], el('input', { name: x[0], required: x[0] === 'dusun' })]));
     });
@@ -868,7 +949,7 @@
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       var v = {}; new FormData(f).forEach(function (val, k) { v[k] = String(val).trim(); });
-      v.nama = v.dusun; v.perihal = 'Pekerjaan Pembangunan Listrik Perdesaan Dusun ' + v.dusun;
+      v.nama = v.dusun; v.perihal = 'Pekerjaan Pembangunan Listrik Perdesaan Dusun ' + v.dusun; v.tahun_program = thBaru;
       var d = lokasiKosong(v);
       simpan(d).then(function () { tutupSheet(); bukaLokasi(d.lokasi.id); });
     });
@@ -896,6 +977,11 @@
     if (j) j.L = tl;
   }
   function simpan(d, tanpaAntre) {
+    if (arsipTerkunci(d.lokasi) && d.lokasi.server_rev) {
+      // arsip: perubahan tidak disimpan; kembalikan tampilan ke data tersimpan
+      toast('Lokasi program ' + Rules.tahunProgram(d.lokasi) + ' sudah diarsipkan. Hanya admin yang bisa mengubah.');
+      return DB.get('docs', d.lokasi.id).then(function (x) { if (x && S.doc && S.doc.lokasi.id === x.lokasi.id) { S.doc = x; bangunJejak(x); try { gambar(); } catch (e) {} } });
+    }
     Rules.perbaruiSemua(d, { netral: d.lokasi.netral });
     tandaiUbah(d);
     return DB.put('docs', d.lokasi.id, d).then(function () { if (!tanpaAntre && !Sync.modeDemo()) return Sync.antre(d.lokasi.id); });
@@ -950,7 +1036,7 @@
   function judulLokasi() {
     var l = S.doc.lokasi;
     $('hJudul').textContent = l.nama || l.dusun || 'Lokasi';
-    $('hSub').textContent = [l.desa, STATUS[l.status]].filter(Boolean).join(' · ');
+    $('hSub').textContent = [l.desa, STATUS[l.status], 'Program ' + Rules.tahunProgram(l) + (adalahArsip(Rules.tahunProgram(l)) ? ' (arsip' + (arsipTerkunci(l) ? ', hanya lihat)' : ')') : '')].filter(Boolean).join(' · ');
   }
   $('bBack').addEventListener('click', function () { tutupSheet(); beranda(); });
   function kunci() { return S.doc && ['DRAF', 'DIKEMBALIKAN'].indexOf(S.doc.lokasi.status) < 0; }
@@ -1019,7 +1105,7 @@
   }
   function rumahAktif() { return (S.doc.rumah || []).filter(function (r) { return !r.dihapus; }); }
   function bolehKoreksi() { var p = (Sync.sesi() || {}).peran; return ['DRAFTER', 'ADMIN', 'VERIFIKATOR'].indexOf(p) >= 0; }
-  function bolehUbah() { return !kunci() || bolehKoreksi(); }
+  function bolehUbah() { if (S.doc && arsipTerkunci(S.doc.lokasi)) return false; return !kunci() || bolehKoreksi(); }
   function catatKoreksi(o, apa) {
     if (!kunci()) return;
     var ses = Sync.sesi() || {};
@@ -2178,6 +2264,15 @@
         bolehUbah() ? el('button', { class: 'btn sek', type: 'button', text: 'Ambil ulang', onclick: function () { mintaSelfie(null, true).then(function (ok) { if (ok) info(); }); } }) : null]));
     });
     f.appendChild(el('div', { class: 'baris2' }, [isian('tahap', 'Tahap', { attr: { list: 'dlTahap', placeholder: 'TAHAP 4' } }), isian('tahun', 'Tahun roadmap', { angka: true, attr: { type: 'number', placeholder: '2026' } })]));
+    // tahun program: menentukan menu tahun mana yang memuat lokasi ini dan harga satuan yang dipakai
+    var thL = Rules.tahunProgram(l), selTh = el('select', { disabled: disA || arsipTerkunci(l), onchange: function () {
+      var t = Number(this.value);
+      if (adalahArsip(t) && peranSaya() !== 'ADMIN' && !Sync.modeDemo()) { toast('Program ' + t + ' sudah diarsipkan.'); this.value = String(thL); return; }
+      ubah('tahun_program', t); toast('Lokasi dipindah ke program ' + t + '. Biaya dihitung dengan harga program itu.');
+    } });
+    daftarTahun().slice().sort().forEach(function (t) { selTh.appendChild(el('option', { value: String(t), text: 'Program ' + t + (adalahArsip(t) ? ' (arsip)' : ''), selected: t === thL })); });
+    f.appendChild(el('label', {}, ['Tahun program', selTh]));
+    if (arsipTerkunci(l)) f.appendChild(el('p', { class: 'pita-arsip', text: 'Lokasi program ' + thL + ' sudah diarsipkan. Data bisa dilihat, dicetak, dan diunduh; perubahan hanya oleh admin.' }));
     f.appendChild(el('div', { class: 'baris2' }, [
       el('label', {}, ['Status realisasi', opsi(el('select', { disabled: disA, onchange: function () { ubah('status_realisasi', this.value); } }), l.status_realisasi || '', [['', '-'], ['Belum Realisasi', 'Belum Realisasi'], ['Proses Konstruksi', 'Proses Konstruksi'], ['Sudah Realisasi', 'Sudah Realisasi'], ['Batal', 'Batal']])]),
       el('label', {}, ['Sumber anggaran', opsi(el('select', { disabled: disA, onchange: function () { ubah('anggaran', this.value); } }), l.anggaran || '', [['', '-'], ['APBN', 'APBN'], ['PMN', 'PMN'], ['APLN', 'APLN'], ['Lainnya', 'Lainnya']])])
@@ -2198,9 +2293,9 @@
           });
         } })
         : el('button', { class: 'btn sek', type: 'button', text: 'Buka kunci (kembali ke draf)', onclick: function () { ubah('status', 'DRAF'); info(); } }),
-      el('button', { class: 'btn bahaya', type: 'button', text: 'Hapus dari perangkat', onclick: function () {
-        tanya('Hapus lokasi ini dari perangkat? Data yang sudah terkirim tetap ada di server.', 'Hapus').then(function (v) { if (v) DB.del('docs', l.id).then(beranda); });
-      } })
+      bolehHapusLokasi({ lokasi_id: l.id, dibuat_oleh: l.dibuat_oleh, status_survei: l.status, server_rev: l.server_rev, _lokal: true }) ? el('button', { class: 'btn bahaya', type: 'button', text: 'Hapus lokasi', onclick: function () {
+        hapusLokasi({ lokasi_id: l.id, nama: l.nama || l.dusun, desa: l.desa, n_tiang: (S.doc.tiang || []).filter(function (t) { return !t.dihapus; }).length, n_rumah: (S.doc.rumah || []).filter(function (x) { return !x.dihapus; }).length, server_rev: l.server_rev, _lokal: true, dibuat_oleh: l.dibuat_oleh, status_survei: l.status });
+      } }) : null
     ]));
   }
 
@@ -2232,34 +2327,37 @@
    * Berkas RAB dibuat di perangkat dari template induk (rab-induk.xlsx) dengan rab.js.
    * Harga: versi HSS aktif dari server (tab HargaSatuan), atau RAB HSS 2024 bawaan template.
    * Isian DETAIL USULAN per lokasi disimpan di server (tab RabIdentitas) dan di perangkat. */
-  var RAB = { siap: null, hss: null, idn: {}, f: { q: '', up3: '', hal: 1, per: 10 }, hf: { q: '', gol: '', hal: 1, per: 50 }, lihat: null };
+  var RAB = { siap: null, hss: { aktif: '', versi: [], hss_tahun: {} }, itemVersi: {}, memo: {}, idn: {}, f: { q: '', up3: '', hal: 1, per: 10 }, hf: { q: '', gol: '', hal: 1, per: 50 }, lihat: null };
   var SUMBER_DANA = (window.RabExcel && RabExcel.SUMBER_DANA) || ['APBN', 'APLN', 'PMN', 'ADB LOAN'];
   /* nilai biaya di Lokasi, Rekap Lokasi, Laporan dihitung dengan mesin RAB yang sama dengan menu RAB */
   var KUNCI_BIAYA = ['b_mdu', 'b_jtm', 'b_jtr', 'b_gardu', 'b_slo', 'biaya_jtm', 'biaya_jtr', 'biaya_gardu', 'b_total', 'b_hdw', 'b_jasa', 'slo_persen', 'seg',
     'rab_mdu', 'rab_hdw', 'rab_jasa', 'rab_slo', 'rab_jumlah', 'rab_ppn', 'rab_total', 'rab_tanpa_harga', 'hss_versi', 'termasuk_ppn'];
   function hookBiaya(d) {
     if (!window.RabExcel || !window.RAB_MODEL || !window.RabPeta) return null;
-    if (!RAB.harga) RAB.harga = hargaAktif();
-    return RabExcel.biayaRekap(d, RAB.idn[d.lokasi && d.lokasi.id], RAB.harga);
+    return RabExcel.biayaRekap(d, RAB.idn[d.lokasi && d.lokasi.id], hargaTahun(Rules.tahunProgram(d.lokasi)));
   }
   function muatCacheRab() {
     return Promise.all([DB.get('meta', 'hss'), DB.get('meta', 'rabIdentitas')]).then(function (a) {
-      RAB.hss = a[0] || { aktif: '', versi: [], item: [] }; RAB.idn = a[1] || {}; RAB.harga = null;
+      RAB.hss = a[0] && a[0].hss_tahun ? a[0] : { aktif: '', versi: [], hss_tahun: {} }; RAB.idn = a[1] || {}; RAB.memo = {};
+      var vs = Object.keys(RAB.hss.hss_tahun || {}).map(function (t) { return RAB.hss.hss_tahun[t]; }).filter(Boolean);
+      return Promise.all(vs.map(function (v) { return DB.get('meta', 'hssItem:' + v).then(function (x) { if (x) RAB.itemVersi[v] = x; }); }));
+    }).then(function () {
       try { RAB.harga = hargaAktif(); } catch (e) { RAB.harga = null; }
       Rules.aturBiaya(hookBiaya);
+      return DB.get('meta', 'pengaturan').then(function (c) { if (c) { PROG.berjalan = Number(c.tahun_berjalan) || PROG.berjalan; PROG.tahunData = c.tahun_data || {}; } isiPilihTahun(); });
     });
   }
   /* segarkan harga dan isian RAB dari server di belakang layar; true bila ada yang berubah */
   function segarkanRabLatar() {
     if (!bisaKeServer() || RAB.segarSedang) return Promise.resolve(false);
-    var sebelum = JSON.stringify([RAB.hss && RAB.hss.aktif, RAB.hss && RAB.hss.diubah_at, RAB.idn]);
+    var sebelum = JSON.stringify([RAB.hss && RAB.hss.versi, RAB.hss && RAB.hss.hss_tahun, RAB.idn, PROG]);
     RAB.segarSedang = true;
-    return Promise.all([muatHss(), muatIdentitas()]).then(function () {
+    return Promise.all([muatHss(), muatIdentitas(), muatPengaturan()]).then(function () {
       RAB.segarSedang = false;
-      return JSON.stringify([RAB.hss && RAB.hss.aktif, RAB.hss && RAB.hss.diubah_at, RAB.idn]) !== sebelum;
+      return JSON.stringify([RAB.hss && RAB.hss.versi, RAB.hss && RAB.hss.hss_tahun, RAB.idn, PROG]) !== sebelum;
     }, function () { RAB.segarSedang = false; return false; });
   }
-  function bolehIsiRab() { return ['ADMIN', 'VERIFIKATOR', 'MANAGER', 'DRAFTER'].indexOf(peranSaya()) >= 0; }
+  function bolehIsiRab(l) { if (l && arsipTerkunci(l)) return false; return ['ADMIN', 'VERIFIKATOR', 'MANAGER', 'DRAFTER'].indexOf(peranSaya()) >= 0; }
   function adminHss() { return peranSaya() === 'ADMIN'; }
   function muatSkrip(src) {
     return new Promise(function (ok, gagal) {
@@ -2279,22 +2377,91 @@
   }
   function bisaKeServer() { return !Sync.modeDemo() && navigator.onLine && Sync.sesi() && !Sync.sesi().kedaluwarsa; }
   /* versi HSS aktif: server dulu, salinan perangkat bila tanpa sinyal */
+  /* daftar versi + peta HSS per tahun program; daftar harga tiap versi yang dipakai disimpan terpisah di perangkat */
   function muatHss() {
     return DB.get('meta', 'hss').then(function (cache) {
-      RAB.hss = cache || { aktif: '', versi: [], item: [] }; RAB.harga = hargaAktif();
+      if (cache && cache.hss_tahun) RAB.hss = cache;
       if (!bisaKeServer()) return RAB.hss;
-      // daftar harga hanya dikirim ulang bila versi aktif berubah sejak salinan perangkat
-      var kenal = RAB.hss.aktif ? { versi: RAB.hss.aktif, diubah_at: RAB.hss.diubah_at } : null;
-      return Sync.api('hssAmbil', { kenal: kenal }).then(function (d) {
-        if (d.sama) d.item = RAB.hss.item;
-        var v = (d.versi || []).filter(function (x) { return x.versi === d.aktif; })[0];
-        d.diubah_at = v ? v.diubah_at : '';
-        RAB.hss = d; RAB.harga = hargaAktif();
-        return DB.put('meta', 'hss', d).then(function () { return d; });
+      return Sync.api('hssAmbil', { daftarSaja: true }).then(function (d) {
+        RAB.hss = { aktif: d.aktif, versi: d.versi || [], hss_tahun: d.hss_tahun || {}, tahun_berjalan: d.tahun_berjalan };
+        var dipakai = {};
+        Object.keys(RAB.hss.hss_tahun).forEach(function (t) { if (RAB.hss.hss_tahun[t]) dipakai[RAB.hss.hss_tahun[t]] = 1; });
+        return Promise.all(Object.keys(dipakai).map(muatItemVersi)).then(function () {
+          RAB.memo = {}; RAB.harga = hargaAktif();
+          return DB.put('meta', 'hss', RAB.hss).then(function () { return RAB.hss; });
+        });
       }, function () { return RAB.hss; });
     });
   }
-  function hargaAktif() { return RabExcel.susunHarga(RAB.hss && RAB.hss.aktif ? { versi: RAB.hss.aktif, item: RAB.hss.item } : null); }
+  function infoVersi(v) { return (RAB.hss.versi || []).filter(function (x) { return x.versi === v; })[0] || null; }
+  /* daftar harga satu versi: salinan perangkat bila belum berubah di server */
+  function muatItemVersi(v) {
+    var info = infoVersi(v), ada = RAB.itemVersi[v];
+    return (ada ? Promise.resolve(ada) : DB.get('meta', 'hssItem:' + v)).then(function (x) {
+      if (x && (!info || String(x.diubah_at) === String(info.diubah_at))) { RAB.itemVersi[v] = x; return x; }
+      if (!bisaKeServer()) { if (x) RAB.itemVersi[v] = x; return x; }
+      return Sync.api('hssAmbil', { versi: v }).then(function (d) {
+        var o = { diubah_at: info ? info.diubah_at : '', item: d.item || [] };
+        RAB.itemVersi[v] = o; delete RAB.memo[v];
+        return DB.put('meta', 'hssItem:' + v, o).then(function () { return o; });
+      });
+    });
+  }
+  function versiTahun(th) { var m = (RAB.hss && RAB.hss.hss_tahun) || {}; return m[String(th)] || ''; }
+  /* harga untuk satu tahun program (tanpa peta: RAB HSS 2024 bawaan template) */
+  function hargaTahun(th) {
+    var v = versiTahun(th), x = v ? RAB.itemVersi[v] : null, k = v + '|' + (x ? x.diubah_at : '');
+    RAB.memo = RAB.memo || {};
+    if (!RAB.memo[k]) RAB.memo[k] = RabExcel.susunHarga(v && x ? { versi: v, item: x.item } : null);
+    return RAB.memo[k];
+  }
+  function hargaAktif() { return hargaTahun(tahunDipilih()); }
+
+  /* ---------- tahun program ----------
+   * Semua menu menampilkan lokasi satu tahun program (pemilih di kepala halaman). Tahun sebelum tahun berjalan
+   * adalah arsip: bisa dilihat dan diunduh; mengubah dan menghapus hanya admin. */
+  var PROG = { berjalan: new Date().getFullYear(), tahunData: {} };
+  function tahunDipilih() {
+    var t = 0; try { t = Number(localStorage.getItem('lisdes_tahun_program')); } catch (e) {}
+    return t >= 2000 && t <= 2100 ? t : PROG.berjalan;
+  }
+  function pilihTahunProgram(t) { try { localStorage.setItem('lisdes_tahun_program', String(t)); } catch (e) {} isiPilihTahun(); }
+  function adalahArsip(th) { return Number(th) < PROG.berjalan; }
+  function arsipTerkunci(l) { return adalahArsip(Rules.tahunProgram(l)) && peranSaya() !== 'ADMIN' && !Sync.modeDemo(); }
+  function sesuaiTahun(r) { return Number(r.tahun_program || Rules.tahunProgram(r)) === tahunDipilih(); }
+  function muatPengaturan() {
+    return DB.get('meta', 'pengaturan').then(function (c) {
+      if (c) { PROG.berjalan = Number(c.tahun_berjalan) || PROG.berjalan; PROG.tahunData = c.tahun_data || {}; }
+      if (!bisaKeServer()) { isiPilihTahun(); return PROG; }
+      return Sync.api('pengaturan', {}).then(function (d) {
+        PROG.berjalan = Number(d.tahun_berjalan) || PROG.berjalan; PROG.tahunData = d.tahun_data || {};
+        if (d.hss_tahun && RAB.hss) RAB.hss.hss_tahun = d.hss_tahun;
+        isiPilihTahun();
+        return DB.put('meta', 'pengaturan', d).then(function () { return PROG; });
+      }, function () { isiPilihTahun(); return PROG; });
+    });
+  }
+  function daftarTahun() {
+    var t = {}; [PROG.berjalan, PROG.berjalan + 1, tahunDipilih()].concat(Object.keys(PROG.tahunData).map(Number)).forEach(function (x) { if (x >= 2000 && x <= 2100) t[x] = 1; });
+    (S.semuaTahun || []).forEach(function (x) { t[x] = 1; });
+    return Object.keys(t).map(Number).sort(function (a, b) { return b - a; });
+  }
+  function isiPilihTahun() {
+    var sel = $('pilihTahun'); if (!sel) return;
+    var dip = tahunDipilih(); sel.innerHTML = '';
+    daftarTahun().forEach(function (t) {
+      var ket = t === PROG.berjalan ? ' (berjalan)' : (t < PROG.berjalan ? ' (arsip)' : ' (rencana)');
+      sel.appendChild(el('option', { value: String(t), text: 'Program ' + t + ket, selected: t === dip }));
+    });
+    document.body.classList.toggle('mode-arsip', adalahArsip(dip));
+  }
+  $('pilihTahun').addEventListener('change', function () {
+    pilihTahunProgram(Number(this.value)); tutupSheet();
+    var v = document.body.dataset.view;
+    if (v === 'vRekap') halamanRekap(); else if (v === 'vLaporan') halamanLaporan(); else if (v === 'vRab') halamanRab(); else if (v === 'vHss') halamanHss(); else beranda();
+    toast('Menampilkan program ' + this.value + (adalahArsip(Number(this.value)) ? ' (arsip, hanya lihat).' : '.'));
+  });
+
   function muatIdentitas() {
     return DB.get('meta', 'rabIdentitas').then(function (cache) {
       RAB.idn = cache || {};
@@ -2315,13 +2482,13 @@
     return { isi: isi, h: h, tambahan: RabExcel.blokTambahanTerpakai(isi.isian), idn: idn };
   }
   function namaBerkasRab(r) {
-    var n = ['RAB', r.nama || r.dusun || 'lokasi', r.desa].filter(Boolean).join(' ');
+    var n = ['RAB', String(r.tahun_program || Rules.tahunProgram(r)), r.nama || r.dusun || 'lokasi', r.desa].filter(Boolean).join(' ');
     return n.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.xlsx';
   }
 
   function halamanRab() {
     S.doc = null; tutupSheet(); show('vRab');
-    $('hJudul').textContent = 'RAB'; $('hSub').textContent = 'Rencana anggaran biaya per lokasi';
+    $('hJudul').textContent = 'RAB'; $('hSub').textContent = 'Program ' + tahunDipilih() + (adalahArsip(tahunDipilih()) ? ' (arsip)' : '') + ' · rencana anggaran biaya per lokasi';
     $('isiRab').innerHTML = '<p class="kecil" style="padding:14px">Menyiapkan data RAB...</p>';
     Promise.all([siapRab(), muatBaris(), muatHss(), muatIdentitas(), semuaDoc()]).then(function (a) {
       var h = a[1], docs = {}, harga = hargaAktif();
@@ -2406,7 +2573,7 @@
     [['Lokasi', rows.length, dihitung.length + ' sudah dihitung'],
      ['Siap diunduh', siap.length, (dihitung.length - siap.length) + ' perlu harga satuan'],
      ['Total RAB + PPN', rupiahSingkat(dihitung.reduce(function (s, r) { return s + angkaRab(r).total; }, 0)), 'termasuk PPN 11%'],
-     ['Harga satuan', RAB.harga.versi, RAB.hss && RAB.hss.aktif ? 'versi aktif dari server' : 'bawaan template']].forEach(function (x) {
+     ['Harga satuan', RAB.harga.versi, 'dipakai program ' + tahunDipilih() + (versiTahun(tahunDipilih()) ? '' : ' (bawaan template)')]].forEach(function (x) {
       rk.appendChild(el('div', { class: 'stat' }, [el('span', { text: x[0] }), el('b', { text: String(x[1]) }), el('i', { text: x[2] })]));
     });
     monitorRab(rows);
@@ -2460,11 +2627,11 @@
     }).catch(function (e) { if (tombol) tombol.disabled = false; toast('Gagal membuka lokasi: ' + e.message); });
   }
   function panelRab(r, d) {
-    var idn = identitasLokasi(d), x = hitungRab(d, idn, RAB.harga), l = d.lokasi;
+    var l = d.lokasi, hargaL = hargaTahun(Rules.tahunProgram(l)), idn = identitasLokasi(d), x = hitungRab(d, idn, hargaL);
     var wadah = el('div', { class: 'panel-rab' });
     wadah.appendChild(el('div', { class: 'judul-sheet' }, [el('h2', { text: 'RAB: ' + (l.nama || l.dusun || 'lokasi') }), el('button', { class: 'tutup', type: 'button', 'aria-label': 'Tutup', text: '×', onclick: tutupSheet })]));
     wadah.appendChild(el('p', { class: 'kecil', text: [l.desa && 'Ds. ' + l.desa, l.kecamatan && 'Kec. ' + l.kecamatan, l.kabupaten, l.up3 && 'UP3 ' + l.up3].filter(Boolean).join(' · ') }));
-    var boleh = bolehIsiRab();
+    var boleh = bolehIsiRab(l);
     // --- isian DETAIL USULAN ---
     var form = el('form', { class: 'form grid-rab', onsubmit: function (e) { e.preventDefault(); } });
     function isian(label, nama, nilai, attr) {
@@ -2486,10 +2653,10 @@
     var noPrk = el('p', { class: 'kecil' });
     wadah.appendChild(el('h3', { text: 'Data usulan (sheet DETAIL USULAN)' }));
     wadah.appendChild(form); wadah.appendChild(noPrk);
-    if (!boleh) wadah.appendChild(el('p', { class: 'kecil', text: 'Isian ini diatur drafter, verifikator, atau admin. Anda tetap bisa mengunduh RAB.' }));
+    if (!boleh) wadah.appendChild(el('p', { class: 'kecil', text: arsipTerkunci(l) ? 'Program ' + Rules.tahunProgram(l) + ' sudah diarsipkan: isian hanya bisa diubah admin. RAB tetap bisa diunduh.' : 'Isian ini diatur drafter, verifikator, atau admin. Anda tetap bisa mengunduh RAB.' }));
     // --- ringkasan biaya, pemeriksaan, volume ---
     var biaya = el('div'), periksa = el('div', { class: 'periksa-rab' }), volume = el('div');
-    wadah.appendChild(el('h3', { text: 'Ringkasan biaya (' + RAB.harga.versi + ')' })); wadah.appendChild(biaya);
+    wadah.appendChild(el('h3', { text: 'Ringkasan biaya (' + hargaL.versi + ')' })); wadah.appendChild(biaya);
     wadah.appendChild(el('h3', { text: 'Pemeriksaan sebelum unduh' })); wadah.appendChild(periksa);
     wadah.appendChild(el('h3', { text: 'Volume dari gambar (kolom INPUT DATA sheet REKAP KONSTRUKSI)' })); wadah.appendChild(volume);
     var bSimpan = el('button', { class: 'btn sek', type: 'button', text: 'Simpan isian', hidden: !boleh, onclick: function () { simpanIdentitas(true); } });
@@ -2504,7 +2671,7 @@
       return o;
     }
     function segarkan() {
-      var o = bacaForm(); x = hitungRab(d, o, RAB.harga);
+      var o = bacaForm(); x = hitungRab(d, o, hargaL);
       noPrk.textContent = 'Nomor PRK di RAB: ' + o.tahun + '.DJTY.36.' + (o.no_prk || '...') + '. UID dan Lokasi di RAB: JAWA TENGAH; Anggaran mengikuti sumber dana; nama lokasi ada di nama berkas.';
       var h = x.h;
       biaya.innerHTML = '';
@@ -2553,7 +2720,7 @@
       (boleh ? simpanIdentitas(false) : Promise.resolve()).then(function () {
         return fetch('rab-induk.xlsx').then(function (res) { if (!res.ok) throw new Error('template RAB tidak tersedia (' + res.status + ')'); return res.arrayBuffer(); });
       }).then(function (tpl) {
-        return RabExcel.buatXlsx(tpl, { isian: isi.isian, idn: o, harga: RAB.harga, km: isi.km });
+        return RabExcel.buatXlsx(tpl, { isian: isi.isian, idn: o, harga: hargaL, km: isi.km });
       }).then(function (u8) {
         unduh(namaBerkasRab(r), new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
         selesai(); toast('RAB diunduh. Buka di Excel: angka dihitung ulang otomatis.');
@@ -2567,30 +2734,30 @@
   /* ---------- menu Harga Satuan ---------- */
   function halamanHss() {
     S.doc = null; tutupSheet(); show('vHss');
-    $('hJudul').textContent = 'Harga Satuan'; $('hSub').textContent = 'Dasar harga RAB semua lokasi';
+    $('hJudul').textContent = 'Harga Satuan'; $('hSub').textContent = 'Dasar harga RAB per tahun program';
     $('isiHss').innerHTML = '<p class="kecil" style="padding:14px">Memuat harga satuan...</p>';
-    Promise.all([siapRab(), muatHss()]).then(function () {
+    Promise.all([siapRab(), muatHss(), muatPengaturan()]).then(function () {
       RAB.harga = hargaAktif();
-      tampilVersi(RAB.hss.aktif || '');
+      tampilVersi(versiTahun(tahunDipilih()));
     }).catch(function (e) { $('isiHss').innerHTML = ''; $('isiHss').appendChild(el('div', { class: 'kosong', text: 'Harga satuan belum bisa dimuat: ' + e.message })); });
   }
   /* versi yang sedang dilihat (tidak harus yang aktif) */
   function tampilVersi(versi) {
     var muat = !versi ? Promise.resolve(null)
-      : (versi === RAB.hss.aktif ? Promise.resolve({ versi: versi, item: RAB.hss.item })
-        : (bisaKeServer() ? Sync.api('hssAmbil', { versi: versi }).then(function (d) { return { versi: versi, item: d.item }; }) : Promise.reject(new Error('perlu sinyal untuk melihat versi lain'))));
+      : muatItemVersi(versi).then(function (x) { if (!x) throw new Error('perlu sinyal untuk memuat versi ini'); return { versi: versi, item: x.item }; });
     return muat.then(function (v) {
       RAB.lihat = { versi: versi, harga: RabExcel.susunHarga(v), bawaan: !versi };
-      RAB.hf.hal = 1; aksiHss(); daftarVersi(); saringHss(); isiHss();
+      RAB.hf.hal = 1; tabelProgram(); aksiHss(); daftarVersi(); saringHss(); isiHss();
     }).catch(function (e) { toast('Versi ' + versi + ' belum bisa dimuat: ' + e.message); });
   }
   function daftarVersi() {
     var box = $('versiHss'); box.innerHTML = '';
-    var semua = [{ versi: '', judul: RabExcel.model.hss.versiDasar + ' (bawaan template)', ket: 'Dari sheet HARGA SATUAN RAB 341 Batang Gombong 1', aktif: !RAB.hss.aktif }]
-      .concat((RAB.hss.versi || []).map(function (v) { return { versi: v.versi, judul: v.versi, ket: (v.jumlah_item ? v.jumlah_item + ' item' : '') + (v.sumber ? ' · ' + v.sumber : '') + (v.diubah_oleh ? ' · diubah ' + namaOrang(v.diubah_oleh) : ''), aktif: v.aktif }; }));
+    var semua = [{ versi: '', judul: RabExcel.model.hss.versiDasar + ' (bawaan template)', ket: 'Dari sheet HARGA SATUAN RAB 341 Batang Gombong 1' }]
+      .concat((RAB.hss.versi || []).map(function (v) { return { versi: v.versi, judul: v.versi, ket: (v.jumlah_item ? v.jumlah_item + ' item' : '') + (v.sumber ? ' · ' + v.sumber : '') + (v.diubah_oleh ? ' · diubah ' + namaOrang(v.diubah_oleh) : '') }; }));
     semua.forEach(function (v) {
-      box.appendChild(el('button', { type: 'button', class: 'kartu-versi' + (v.versi === RAB.lihat.versi ? ' dipilih' : '') + (v.aktif ? ' aktif' : ''), 'aria-pressed': String(v.versi === RAB.lihat.versi), onclick: function () { tampilVersi(v.versi); } }, [
-        el('b', { text: v.judul + (v.aktif ? ' · aktif' : '') }), el('span', { class: 'kecil', text: v.ket })]));
+      var th = tahunPemakai(v.versi), pakai = th.indexOf(tahunDipilih()) >= 0;
+      box.appendChild(el('button', { type: 'button', class: 'kartu-versi' + (v.versi === RAB.lihat.versi ? ' dipilih' : '') + (pakai ? ' aktif' : ''), 'aria-pressed': String(v.versi === RAB.lihat.versi), onclick: function () { tampilVersi(v.versi); } }, [
+        el('b', { text: v.judul }), el('span', { class: 'kecil', text: (th.length ? 'Dipakai program ' + th.join(', ') + ' · ' : '') + v.ket })]));
     });
   }
   function aksiHss() {
@@ -2601,10 +2768,11 @@
       $('infoHss').textContent = adminHss() ? 'Perlu sinyal untuk mengubah harga.' : 'Hanya admin yang bisa mengubah atau mengimpor harga.';
       return;
     }
-    $('infoHss').textContent = lihat.bawaan ? 'Harga bawaan tidak diubah langsung. Impor HSS baru atau buat salinan untuk mengubahnya.' : 'Versi ' + lihat.versi + (lihat.versi === RAB.hss.aktif ? ' sedang dipakai RAB.' : ' belum dipakai RAB.');
+    var th = tahunDipilih(), pakaiDi = tahunPemakai(lihat.versi);
+    $('infoHss').textContent = (lihat.bawaan ? 'Harga bawaan tidak diubah langsung. Impor HSS baru atau buat salinan untuk mengubahnya. ' : '') + (pakaiDi.length ? 'Dipakai program ' + pakaiDi.join(', ') + '.' : 'Belum dipakai program mana pun.');
     box.appendChild(el('button', { class: 'btn sek', type: 'button', text: 'Salin jadi versi baru', onclick: salinVersi }));
-    if (lihat.versi !== (RAB.hss.aktif || '')) box.appendChild(el('button', { class: 'btn sek', type: 'button', text: 'Pakai versi ini untuk RAB', onclick: function () { aktifkanVersi(lihat.versi); } }));
-    if (!lihat.bawaan && lihat.versi !== RAB.hss.aktif) box.appendChild(el('button', { class: 'btn sek bahaya', type: 'button', text: 'Hapus versi', onclick: function () { hapusVersi(lihat.versi); } }));
+    if (versiTahun(th) !== lihat.versi) box.appendChild(el('button', { class: 'btn sek', type: 'button', text: 'Pakai untuk program ' + th, onclick: function () { aktifkanVersi(lihat.versi, th); } }));
+    if (!lihat.bawaan && !pakaiDi.length) box.appendChild(el('button', { class: 'btn sek bahaya', type: 'button', text: 'Hapus versi', onclick: function () { hapusVersi(lihat.versi); } }));
     box.appendChild(el('button', { class: 'btn', type: 'button', text: 'Impor HSS baru dari Excel', onclick: function () { $('fImporHss').value = ''; $('fImporHss').click(); } }));
   }
   function saringHss() {
@@ -2620,7 +2788,7 @@
     sr.appendChild(cari);
     var kurang = itemTanpaHarga(H);
     var rk = $('ringkasHss'); rk.innerHTML = '';
-    [['Versi dilihat', RAB.lihat.bawaan ? RabExcel.model.hss.versiDasar : RAB.lihat.versi, RAB.lihat.versi === (RAB.hss.aktif || '') ? 'dipakai RAB' : 'tidak dipakai RAB'],
+    [['Versi dilihat', RAB.lihat.bawaan ? RabExcel.model.hss.versiDasar : RAB.lihat.versi, tahunPemakai(RAB.lihat.versi).length ? 'dipakai program ' + tahunPemakai(RAB.lihat.versi).join(', ') : 'tidak dipakai program mana pun'],
      ['Item', fmt(hitungGol(''), 0), fmt(hitungGol('MDU'), 0) + ' MDU · ' + fmt(hitungGol('HDW'), 0) + ' HDW · ' + fmt(hitungGol('JASA'), 0) + ' JASA'],
      ['Diubah dari bawaan', fmt(H.baris.filter(function (o) { return o.diubah && o.harga !== o.dasar; }).length, 0), fmt(H.baris.filter(function (o) { return o.baru; }).length, 0) + ' item baru'],
      ['Belum ada harga', fmt(kurang.length, 0), kurang.length ? 'dipakai di blok RAB' : 'semua item RAB punya harga']].forEach(function (x) {
@@ -2677,10 +2845,54 @@
   }
   /* daftar lengkap versi yang dilihat sebagai item untuk server */
   function itemDariHarga(H) { return H.baris.filter(function (o) { return o.gol; }).map(function (o) { return { nama: o.nama, gol: String(o.gol).toUpperCase(), sat: o.sat || '', harga: o.harga === null || o.harga === undefined ? '' : o.harga, ket: o.ket || '' }; }); }
-  function setelahServer(d, pesan) {
-    RAB.hss = { aktif: d.aktif, versi: d.versi, item: d.aktif === d.dimuat ? d.item : (RAB.hss.aktif === d.aktif ? RAB.hss.item : []) };
-    var lanjut = (d.aktif && d.aktif !== d.dimuat) ? Sync.api('hssAmbil', {}).then(function (a) { RAB.hss = a; }) : Promise.resolve();
-    return lanjut.then(function () { return DB.put('meta', 'hss', RAB.hss); }).then(function () { RAB.harga = hargaAktif(); if (pesan) toast(pesan); return tampilVersi(d.dimuat || ''); });
+  function setelahServer(d, pesan, lihat) {
+    // daftar versi dan peta tahun terbaru; daftar harga versi yang berubah dimuat ulang
+    (d.versi || []).forEach(function (v) { var x = RAB.itemVersi[v.versi]; if (x && String(x.diubah_at) !== String(v.diubah_at)) { delete RAB.itemVersi[v.versi]; } });
+    return muatHss().then(function () { if (pesan) toast(pesan); return tampilVersi(lihat !== undefined ? lihat : (d.dimuat || '')); });
+  }
+  /* tahun program yang memakai satu versi ('' = bawaan: tahun tanpa peta) */
+  function tahunPemakai(v) {
+    var m = (RAB.hss && RAB.hss.hss_tahun) || {}, out = [];
+    daftarTahun().forEach(function (t) { if ((m[String(t)] || '') === (v || '')) out.push(t); });
+    return out.sort();
+  }
+  /* tabel program: tahun, status, versi harga; admin menetapkan tahun berjalan dan versi per tahun */
+  function tabelProgram() {
+    var box = $('programHss'); box.innerHTML = '';
+    var admin = adminHss() && bisaKeServer();
+    var tb = el('table', { class: 'tabel-lok tabel-program' }), tr = el('tr');
+    ['Tahun program', 'Status', 'Lokasi', 'Harga satuan dipakai', ''].forEach(function (k) { tr.appendChild(el('th', { scope: 'col', text: k })); });
+    tb.appendChild(el('thead', {}, [tr]));
+    var body = el('tbody');
+    daftarTahun().slice().sort().forEach(function (t) {
+      var st = t === PROG.berjalan ? ['hijau', 'Berjalan'] : (t < PROG.berjalan ? ['abu', 'Arsip'] : ['kuning', 'Rencana']);
+      var v = versiTahun(t), aksi = [];
+      if (admin) {
+        var sel = el('select', { 'aria-label': 'Harga satuan program ' + t, onchange: function () { aktifkanVersi(this.value, t); } });
+        [''].concat((RAB.hss.versi || []).map(function (x) { return x.versi; })).forEach(function (x) { sel.appendChild(el('option', { value: x, text: x || RabExcel.model.hss.versiDasar + ' (bawaan)', selected: x === v })); });
+        aksi.push(sel);
+        if (t !== PROG.berjalan) aksi.push(el('button', { class: 'btn sek kecil-btn', type: 'button', text: 'Jadikan tahun berjalan', onclick: function () { aturTahunBerjalan(t); } }));
+      }
+      body.appendChild(el('tr', { class: t === tahunDipilih() ? 'dipilih' : '' }, [
+        el('td', { 'data-label': 'Tahun' }, [el('b', { text: 'Program ' + t })]),
+        el('td', { 'data-label': 'Status' }, [el('span', { class: 'pil-rab ' + st[0], text: st[1] })]),
+        el('td', { 'data-label': 'Lokasi', text: fmt(Number(PROG.tahunData[t]) || 0, 0) }),
+        el('td', { 'data-label': 'Harga satuan', text: admin ? '' : (v || RabExcel.model.hss.versiDasar + ' (bawaan)') }, admin ? [aksi[0]] : []),
+        el('td', { class: 'aksi-baris' }, admin ? aksi.slice(1) : [])
+      ]));
+    });
+    tb.appendChild(body);
+    box.appendChild(el('div', { class: 'judul-monitor' }, [el('h2', { text: 'Program dan harga satuan' }), el('span', { class: 'kecil', text: 'Tahun sebelum program berjalan menjadi arsip: bisa dilihat dan diunduh, perubahan hanya oleh admin.' })]));
+    box.appendChild(tb);
+  }
+  function aturTahunBerjalan(t) {
+    tanya('Jadikan ' + t + ' tahun program berjalan?\n\nLokasi program sebelum ' + t + ' menjadi arsip (hanya admin yang bisa mengubah). Bila harga satuan ' + t + ' belum diatur, dipakai harga program ' + PROG.berjalan + '.', 'Ya, jadikan berjalan').then(function (ok) {
+      if (!ok) return;
+      return Sync.api('aturTahunBerjalan', { tahun: t }).then(function (d) {
+        PROG.berjalan = Number(d.tahun_berjalan); PROG.tahunData = d.tahun_data || {};
+        return DB.put('meta', 'pengaturan', d).then(function () { pilihTahunProgram(t); return setelahServer({ versi: RAB.hss.versi }, 'Program ' + t + ' sekarang tahun berjalan.', versiTahun(t)); });
+      });
+    }).catch(function (e) { toast('Gagal: ' + e.message); });
   }
   function mintaTeks(judul, label, nilai) {
     return new Promise(function (ok) {
@@ -2698,13 +2910,14 @@
       if (!nama) return;
       if (nama === RabExcel.model.hss.versiDasar || (RAB.hss.versi || []).some(function (v) { return v.versi === nama; })) { toast('Nama versi ' + nama + ' sudah ada.'); return; }
       return Sync.api('hssSimpanVersi', { versi: nama, sumber: 'salinan ' + (dasar.bawaan ? RabExcel.model.hss.versiDasar : dasar.versi), item: itemDariHarga(dasar.harga), aktifkan: false })
-        .then(function (d) { return setelahServer(d, 'Versi ' + nama + ' dibuat. Pilih "Pakai versi ini untuk RAB" bila sudah siap.'); });
+        .then(function (d) { return setelahServer(d, 'Versi ' + nama + ' dibuat. Pilih "Pakai untuk program ' + tahunDipilih() + '" bila sudah siap.'); });
     }).catch(function (e) { toast('Gagal membuat versi: ' + e.message); });
   }
-  function aktifkanVersi(v) {
-    tanya('Pakai ' + (v || RabExcel.model.hss.versiDasar + ' (bawaan)') + ' untuk semua RAB yang diunduh sesudah ini? RAB yang sudah diunduh tidak berubah.', 'Ya, pakai').then(function (ok) {
-      if (!ok) return;
-      return Sync.api('hssAktifkan', { versi: v }).then(function (d) { d.dimuat = v; return setelahServer(d, 'Harga untuk RAB: ' + (v || RabExcel.model.hss.versiDasar)); });
+  function aktifkanVersi(v, th) {
+    th = th || tahunDipilih();
+    tanya('Pakai ' + (v || RabExcel.model.hss.versiDasar + ' (bawaan)') + ' untuk RAB program ' + th + '?\n\nBiaya semua lokasi program ' + th + ' dihitung ulang. Program lain dan RAB yang sudah diunduh tidak berubah.', 'Ya, pakai').then(function (ok) {
+      if (!ok) { tabelProgram(); return; }
+      return Sync.api('hssAktifkan', { versi: v, tahun: th }).then(function (d) { return setelahServer(d, 'Harga program ' + th + ': ' + (v || RabExcel.model.hss.versiDasar), v); });
     }).catch(function (e) { toast('Gagal: ' + e.message); });
   }
   function hapusVersi(v) {
@@ -2784,7 +2997,7 @@
     if (/^RAB/i.test(judul)) nama.value = judul;
     var aktif = el('input', { type: 'checkbox', checked: true });
     w.appendChild(el('label', {}, ['Nama versi', nama]));
-    w.appendChild(el('label', { class: 'cek' }, [aktif, 'Langsung pakai untuk RAB yang diunduh sesudah ini']));
+    w.appendChild(el('label', { class: 'cek' }, [aktif, 'Langsung pakai untuk RAB program ' + tahunDipilih()]));
     var bSimpan = el('button', { class: 'btn', type: 'button', text: 'Simpan versi', onclick: function () {
       var v = nama.value.trim();
       if (!v) { toast('Isi nama versi.'); return; }
@@ -2793,7 +3006,7 @@
       (ganti ? tanya('Versi ' + v + ' sudah ada. Ganti seluruh isinya dengan berkas ini?', 'Ganti') : Promise.resolve(true)).then(function (ok) {
         if (!ok) return;
         bSimpan.disabled = true; bSimpan.textContent = 'Menyimpan...';
-        return Sync.api('hssSimpanVersi', { versi: v, sumber: berkas + ' / ' + lembar + ' / ' + judul, item: item, aktifkan: aktif.checked }).then(function (d) {
+        return Sync.api('hssSimpanVersi', { versi: v, sumber: berkas + ' / ' + lembar + ' / ' + judul, item: item, aktifkan: aktif.checked, tahun: tahunDipilih() }).then(function (d) {
           tutupSheet(); return setelahServer(d, 'Versi ' + v + ' disimpan (' + fmt(item.length, 0) + ' item)' + (aktif.checked ? ' dan dipakai untuk RAB.' : '.'));
         });
       }).catch(function (e) { bSimpan.disabled = false; bSimpan.textContent = 'Simpan versi'; toast('Gagal menyimpan: ' + e.message); });

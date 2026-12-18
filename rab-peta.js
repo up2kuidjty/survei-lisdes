@@ -102,5 +102,6 @@
     return { item: Object.keys(item).map(function (k) { return item[k]; }), km: km };
   }
 
-  return { petaRekap: petaRekap, tempat: tempat, infoTiang: infoTiang };
+  function tahunProgram(l) { siap(); return R && R.tahunProgram ? R.tahunProgram(l) : 0; }
+  return { petaRekap: petaRekap, tempat: tempat, infoTiang: infoTiang, tahunProgram: tahunProgram };
 });

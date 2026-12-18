@@ -111,7 +111,15 @@ var Sync = (function () {
           return DB.get('docs', id).then(function (doc) {
             if (!doc) return;
             var kirimDoc = { lokasi: doc.lokasi, tiang: doc.tiang, gawang: doc.gawang, rumah: doc.rumah || [] };
-            return api('simpanLokasi', kirimDoc).then(function (hasil) {
+            return api('simpanLokasi', kirimDoc).catch(function (e) {
+              // lokasi sudah dihapus di server: buang salinan perangkat dan lanjutkan antrean berikutnya
+              if (e && e.code === 'DIHAPUS') return { _dihapus: true };
+              // lokasi arsip tahun program lalu: server menolak perubahan; salinan perangkat diganti salinan server saat dibuka lagi
+              if (e && e.code === 'ARSIP') { _err = e.message; return { _arsip: true }; }
+              throw e;
+            }).then(function (hasil) {
+              if (hasil && hasil._dihapus) return pub.padaLokasiDihapus ? pub.padaLokasiDihapus(id) : null;
+              if (hasil && hasil._arsip) return DB.del('docs', id).then(function () { return DB.get('meta', 'antrean'); }).then(function (q2) { return DB.put('meta', 'antrean', (q2 || []).filter(function (x) { return x !== id; })); });
               // jangan tulis ulang salinan lama: gabungkan hasil server ke data perangkat yang terbaru
               var lanjut = hasil.doc && pub.padaDocServer ? pub.padaDocServer(id, hasil.doc, true) : DB.get('docs', id).then(function (d) {
                 if (!d) return; d.lokasi.server_rev = hasil.rev; d.lokasi.disinkron_at = Date.now(); return DB.put('docs', id, d);
@@ -142,8 +150,10 @@ var Sync = (function () {
           return DB.get('foto', fid).then(function (f) {
             if (!f) return;
             return blobKeBase64(f.blob).then(function (b64) {
-              return api('unggahFoto', { id: fid, tiang_id: f.tiang_id || '', rumah_id: f.rumah_id || '', lokasi_id: f.lokasi_id, mime: f.blob.type, data: b64, meta: f.meta || {} });
+              return api('unggahFoto', { id: fid, tiang_id: f.tiang_id || '', rumah_id: f.rumah_id || '', lokasi_id: f.lokasi_id, mime: f.blob.type, data: b64, meta: f.meta || {} })
+                .catch(function (e) { if (e && e.code === 'DIHAPUS') return { _dihapus: true }; throw e; });
             }).then(function (r) {
+              if (r && r._dihapus) return DB.del('foto', fid);
               f.drive_id = r.drive_id; f.url = r.url; return DB.put('foto', fid, f);
             }).then(function () {
               return DB.get('meta', 'antreanFoto').then(function (q2) {
@@ -166,7 +176,7 @@ var Sync = (function () {
     api: api, muatSesi: muatSesi, keluar: keluar, loginDemo: loginDemo, pasangTombolGoogle: pasangTombolGoogle,
     sesi: function () { return sesi; }, modeDemo: modeDemo, antre: antre, antreFoto: antreFoto, kirim: kirim,
     status: status, hitungAntrean: hitungAntrean, onStatus: onStatus, ambilDaftar: ambilDaftar, ambilLokasi: ambilLokasi,
-    padaDocServer: null
+    padaDocServer: null, padaLokasiDihapus: null
   };
   return pub;
 })();

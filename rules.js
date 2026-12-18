@@ -669,6 +669,7 @@ var Rules = (function () {
     var val = validasi(data, master), salah = {};
     val.forEach(function (v) { if (v.lv === 'err') salah[v.id] = 1; });
     r.status_survei = l.status || 'DRAF';
+    r.tahun_program = tahunProgram(l);
     var pf = l.paraf || {}; if (typeof pf === 'string') { try { pf = JSON.parse(pf); } catch (e) { pf = {}; } }
     r.surveyor = l.surveyor || l.dibuat_oleh || ''; r.dibuat_oleh = l.dibuat_oleh || ''; r.drafter = (pf.digambar && pf.digambar.nama) || '';
     r.tgl_survei = l.tgl_survei || l.created_at || '';
@@ -676,6 +677,14 @@ var Rules = (function () {
     r.n_catatan = val.filter(function (v) { return v.lv === 'err'; }).length;
     r.progres = aktif.length ? Math.round(aktif.filter(function (t) { return !salah[t.id]; }).length / aktif.length * 100) : 0;
     return r;
+  }
+  /* tahun program lokasi: isian tahun_program; data lama: tahun dibuat, lalu tahun roadmap, lalu tahun ini */
+  function tahunProgram(l) {
+    l = l || {};
+    var t = Number(l.tahun_program); if (t >= 2000 && t <= 2100) return t;
+    var c = waktu(l.created_at); if (c) return new Date(c).getFullYear();
+    t = Number(l.tahun); if (t >= 2000 && t <= 2100) return t;
+    return new Date().getFullYear();
   }
   /* rekap per UP3 seperti sheet Rekap Material UP3 */
   function rekapUP3(baris, saring) {
@@ -750,7 +759,7 @@ var Rules = (function () {
     indeks: indeks, analisisTiang: analisisTiang, saran: saran, gabung: gabung, perbaruiSemua: perbaruiSemua,
     rekap: rekap, keterangan: keterangan, validasi: validasi, rab: rab, geojson: geojson,
     gabungData: gabungData, tandaTangan: tandaTangan, waktu: waktu,
-    ringkasLokasi: ringkasLokasi, rekapUP3: rekapUP3, aturBiaya: aturBiaya, KOLOM_REKAP: KOLOM_REKAP, UP3_JATENG: UP3_JATENG
+    ringkasLokasi: ringkasLokasi, rekapUP3: rekapUP3, aturBiaya: aturBiaya, tahunProgram: tahunProgram, KOLOM_REKAP: KOLOM_REKAP, UP3_JATENG: UP3_JATENG
   };
 })();
 if (typeof module !== 'undefined') module.exports = Rules;
