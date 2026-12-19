@@ -937,23 +937,122 @@
       tiang: [], gawang: []
     };
   }
+  /* ---------- usulan lokasi (spreadsheet SEBARAN RENCANA TITIK LOKASI LISDES, lewat server) ---------- */
+  var USULAN = { data: null, sedang: null };
+  function muatUsulan(paksa) {
+    if (USULAN.sedang) return USULAN.sedang;
+    USULAN.sedang = DB.get('meta', 'usulan').then(function (c) {
+      if (c) USULAN.data = c;
+      var basi = !c || Date.now() - (c.disimpan || 0) > 10 * 60 * 1000;
+      if (!(paksa || basi) || !bisaKeServer()) return USULAN.data;
+      return Sync.api('usulanLokasi', { segar: !!paksa }).then(function (d) {
+        d.disimpan = Date.now(); USULAN.data = d;
+        return DB.put('meta', 'usulan', d).then(function () { return d; });
+      }, function (e) { USULAN.galat = e.message; return USULAN.data; });
+    }).then(function (d) { USULAN.sedang = null; return d; }, function (e) { USULAN.sedang = null; throw e; });
+    return USULAN.sedang;
+  }
+  function normCari(s) { return String(s || '').toUpperCase().replace(/\b(RT|RW)\s*0*(\d+)/g, '$1 $2').replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function cariUsulan(q, n) {
+    var d = USULAN.data; if (!d || !d.baris) return [];
+    var kata = normCari(q).split(' ').filter(Boolean); if (!kata.length) return [];
+    var hasil = [];
+    d.baris.forEach(function (b) {
+      var dusun = normCari(b.dusun), lain = normCari([b.desa, b.kecamatan, b.kabupaten, b.up3, b.kode_desa].join(' '));
+      var skor = 0, cocok = kata.every(function (k) {
+        if (dusun.indexOf(k) === 0) { skor += 3; return true; }
+        if ((' ' + dusun).indexOf(' ' + k) >= 0) { skor += 2; return true; }
+        if (dusun.indexOf(k) >= 0) { skor += 1.5; return true; }
+        if (lain.indexOf(k) >= 0) { skor += 1; return true; }
+        return false;
+      });
+      if (cocok) hasil.push({ b: b, skor: skor - (b.lokasi ? 0.5 : 0) });
+    });
+    return hasil.sort(function (a, c) { return c.skor - a.skor; }).slice(0, n || 8).map(function (x) { return x.b; });
+  }
+  function up3Baku(u) { u = String(u || '').toUpperCase().trim(); return Rules.UP3_JATENG.filter(function (x) { return u === x || u.indexOf(x) >= 0; })[0] || u; }
+
   $('bBaru').addEventListener('click', function () {
     var thBaru = tahunDipilih();
     if (adalahArsip(thBaru) && peranSaya() !== 'ADMIN' && !Sync.modeDemo()) { toast('Program ' + thBaru + ' sudah diarsipkan. Pilih program ' + PROG.berjalan + ' di kepala halaman untuk menambah lokasi.'); return; }
-    var f = el('form', { class: 'form' });
+    var f = el('form', { class: 'form form-lokasi-baru', autocomplete: 'off' }), pilihan = null;
     f.appendChild(el('h2', { text: 'Lokasi baru · program ' + thBaru }));
+    var info = el('p', { class: 'kecil info-usulan', text: 'Memuat daftar usulan lokasi...' });
+    var inp = {};
     [['dusun', 'Dusun/Dukuh (misal Kaliori RT14 RW 03)'], ['desa', 'Desa'], ['kecamatan', 'Kecamatan'], ['kabupaten', 'Kabupaten'], ['ulp', 'ULP'], ['up3', 'UP3']].forEach(function (x) {
-      f.appendChild(el('label', {}, [x[1], el('input', { name: x[0], required: x[0] === 'dusun' })]));
+      inp[x[0]] = el('input', { name: x[0], required: x[0] === 'dusun', autocomplete: 'off' });
+      if (x[0] === 'dusun') {
+        inp.dusun.setAttribute('role', 'combobox'); inp.dusun.setAttribute('aria-autocomplete', 'list'); inp.dusun.setAttribute('aria-controls', 'daftarUsulan'); inp.dusun.setAttribute('aria-expanded', 'false');
+        var daftar = el('div', { class: 'daftar-usulan', id: 'daftarUsulan', role: 'listbox', hidden: true });
+        f.appendChild(el('div', { class: 'kolom-usulan' }, [el('label', { for: 'inpDusunBaru' }, [x[1]]), inp.dusun, daftar]));
+        inp.dusun.id = 'inpDusunBaru';
+        f.appendChild(info);
+      } else f.appendChild(el('label', {}, [x[1], inp[x[0]]]));
     });
+    var kotakPilih = el('div', { class: 'kotak-usulan', hidden: true });
+    f.insertBefore(kotakPilih, info.nextSibling);
+    var daftarEl = f.querySelector('#daftarUsulan'), aktifIdx = -1, hasilCari = [];
+    function tampilDaftar() {
+      var q = inp.dusun.value.trim();
+      hasilCari = q.length >= 2 ? cariUsulan(q, 8) : [];
+      daftarEl.innerHTML = ''; aktifIdx = -1;
+      hasilCari.forEach(function (b, i) {
+        var opsi = el('button', { type: 'button', class: 'opsi-usulan', role: 'option', id: 'usl' + i, onmousedown: function (e) { e.preventDefault(); }, onclick: function () { pakaiUsulan(b); } }, [
+          el('b', { text: b.dusun }),
+          el('span', { text: [b.desa && 'Ds. ' + b.desa, b.kecamatan && 'Kec. ' + b.kecamatan, b.kabupaten, b.up3 && 'UP3 ' + b.up3].filter(Boolean).join(' · ') }),
+          el('span', { class: 'ket-usulan', text: [b.tahun && 'Roadmap ' + b.tahun, b.klaster, b.prioritas && (/^\d+$/.test(b.prioritas) ? 'Prioritas ' + b.prioritas : b.prioritas), b.status].filter(Boolean).join(' · ') }),
+          b.lokasi ? el('span', { class: 'pil-rab kuning', text: 'Sudah jadi lokasi (program ' + b.lokasi.tahun_program + ')' }) : null]);
+        daftarEl.appendChild(opsi);
+      });
+      if (q.length >= 2 && !hasilCari.length && USULAN.data) daftarEl.appendChild(el('div', { class: 'kecil kosong-usulan', text: 'Tidak ada di daftar usulan. Isi manual tetap bisa.' }));
+      daftarEl.hidden = !daftarEl.children.length;
+      inp.dusun.setAttribute('aria-expanded', String(!daftarEl.hidden));
+    }
+    function pakaiUsulan(b) {
+      pilihan = b;
+      inp.dusun.value = b.dusun; inp.desa.value = b.desa; inp.kecamatan.value = b.kecamatan; inp.kabupaten.value = b.kabupaten; inp.up3.value = up3Baku(b.up3);
+      daftarEl.hidden = true; inp.dusun.setAttribute('aria-expanded', 'false');
+      kotakPilih.innerHTML = ''; kotakPilih.hidden = false;
+      kotakPilih.appendChild(el('b', { text: 'Dari usulan No. ' + (b.no || '-') }));
+      kotakPilih.appendChild(el('span', { text: ['Kode desa ' + (b.kode_desa || '-'), b.provinsi, b.tahun && 'roadmap ' + b.tahun, b.capel && b.capel + ' calon pelanggan usulan', b.lat !== '' && b.lon !== '' ? 'koordinat desa ' + fmt(b.lat, 5) + ', ' + fmt(b.lon, 5) + ' (pusat peta awal)' : 'tanpa koordinat'].filter(Boolean).join(' · ') }));
+      if (b.lokasi) kotakPilih.appendChild(el('div', { class: 'peringatan-usulan' }, [el('span', { text: 'Usulan ini sudah dibuat menjadi lokasi "' + b.lokasi.nama + '" (program ' + b.lokasi.tahun_program + '). Buat lagi hanya bila memang lokasi berbeda.' }),
+        el('button', { type: 'button', class: 'btn sek kecil-btn', text: 'Buka lokasi itu', onclick: function () { tutupSheet(); docLaporan(b.lokasi.id).then(function (dd) { if (dd) bukaLokasi(dd.lokasi.id); else toast('Lokasi itu belum bisa diambil dari server.'); }); } })]));
+      kotakPilih.appendChild(el('button', { type: 'button', class: 'tautan-kecil', text: 'Lepas pilihan', onclick: function () { pilihan = null; kotakPilih.hidden = true; } }));
+      inp.ulp.focus();
+    }
+    inp.dusun.addEventListener('input', function () { if (pilihan && this.value !== pilihan.dusun) { pilihan = null; kotakPilih.hidden = true; } tampilDaftar(); });
+    inp.dusun.addEventListener('focus', tampilDaftar);
+    inp.dusun.addEventListener('blur', function () { setTimeout(function () { daftarEl.hidden = true; inp.dusun.setAttribute('aria-expanded', 'false'); }, 150); });
+    inp.dusun.addEventListener('keydown', function (e) {
+      var o = daftarEl.querySelectorAll('.opsi-usulan'); if (daftarEl.hidden || !o.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); aktifIdx = (aktifIdx + (e.key === 'ArrowDown' ? 1 : -1) + o.length) % o.length; o.forEach(function (x, i) { x.classList.toggle('aktif', i === aktifIdx); }); inp.dusun.setAttribute('aria-activedescendant', o[aktifIdx].id); }
+      else if (e.key === 'Enter' && aktifIdx >= 0) { e.preventDefault(); pakaiUsulan(hasilCari[aktifIdx]); }
+      else if (e.key === 'Escape') { daftarEl.hidden = true; }
+    });
+    muatUsulan(false).then(function (d) {
+      if (!d || !d.baris) { info.textContent = USULAN.galat ? 'Daftar usulan belum bisa dimuat: ' + USULAN.galat : 'Daftar usulan belum tersedia di perangkat ini (perlu sinyal sekali). Isi manual tetap bisa.'; return; }
+      var sisa = d.baris.filter(function (b) { return !b.lokasi; }).length;
+      info.textContent = 'Ketik nama dusun atau desa untuk memilih dari ' + fmt(d.baris.length, 0) + ' usulan (' + fmt(sisa, 0) + ' belum jadi lokasi) · ' + d.sumber + '.';
+      if (document.activeElement === inp.dusun) tampilDaftar();
+    }).catch(function (e) { info.textContent = 'Daftar usulan belum bisa dimuat: ' + e.message; });
     f.appendChild(el('div', { class: 'aksi' }, [el('button', { class: 'btn', type: 'submit', text: 'Buat' }), el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: tutupSheet })]));
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       var v = {}; new FormData(f).forEach(function (val, k) { v[k] = String(val).trim(); });
       v.nama = v.dusun; v.perihal = 'Pekerjaan Pembangunan Listrik Perdesaan Dusun ' + v.dusun; v.tahun_program = thBaru;
+      if (pilihan) {
+        v.usulan_ref = pilihan.ref; v.kode_desa = pilihan.kode_desa; v.provinsi = pilihan.provinsi;
+        if (pilihan.tahun) v.tahun = pilihan.tahun;
+        if (pilihan.lat !== '' && pilihan.lon !== '') { v.lat_usulan = pilihan.lat; v.lon_usulan = pilihan.lon; }
+      }
       var d = lokasiKosong(v);
-      simpan(d).then(function () { tutupSheet(); bukaLokasi(d.lokasi.id); });
+      simpan(d).then(function () {
+        if (pilihan && USULAN.data) { pilihan.lokasi = { id: d.lokasi.id, nama: d.lokasi.nama, tahun_program: thBaru }; DB.put('meta', 'usulan', USULAN.data); }
+        tutupSheet(); bukaLokasi(d.lokasi.id);
+      });
     });
     bukaSheet(f);
+    setTimeout(function () { inp.dusun.focus(); }, 50);
   });
   $('bContoh').addEventListener('click', function () { var d = contoh(); simpan(d).then(function () { bukaLokasi(d.lokasi.id); toast('Lokasi contoh dimuat. Data rekaan untuk mencoba alur.'); }); });
 
@@ -1259,6 +1358,7 @@
     var ind = S.induk && cariTiang(S.induk);
     $('bInduk').textContent = 'Induk: ' + (ind && !ind.dihapus ? ind.no : '-');
     if (pusatkan && titik.length) S.peta.fitBounds(titik, { padding: [60, 60], maxZoom: 18 });
+    else if (pusatkan && !titik.length && S.doc.lokasi.lat_usulan !== undefined && S.doc.lokasi.lat_usulan !== '' && Number(S.doc.lokasi.lat_usulan)) S.peta.setView([Number(S.doc.lokasi.lat_usulan), Number(S.doc.lokasi.lon_usulan)], 16); // koordinat desa dari usulan
   }
   $('bInduk').addEventListener('click', function () {
     if (!S.induk) { toast('Belum ada induk. Ketuk sebuah tiang lalu pilih "Jadikan induk".'); return; }

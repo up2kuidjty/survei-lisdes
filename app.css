@@ -614,3 +614,19 @@ body.mode-arsip .pilih-tahun{background:#fff4e0;color:#8a4b00}
 .tabel-program td{padding:10px 12px;vertical-align:middle}
 .tabel-program tr.dipilih td{background:var(--mint-s)}
 .tabel-program select{min-height:40px;border:1px solid var(--garis);border-radius:10px;padding:0 10px;font:inherit;font-size:14px;background:#fff;max-width:280px}
+/* isian otomatis dari usulan lokasi */
+.kolom-usulan{position:relative;display:flex;flex-direction:column;gap:6px}
+.kolom-usulan label{font-size:13.5px;color:var(--abu)}
+.daftar-usulan{position:absolute;top:100%;left:0;right:0;z-index:30;margin-top:4px;background:#fff;border:1px solid var(--garis);border-radius:14px;box-shadow:0 12px 32px rgba(40,30,120,.18);max-height:340px;overflow:auto;padding:6px}
+.opsi-usulan{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:0;background:none;border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit;color:var(--tinta)}
+.opsi-usulan:hover,.opsi-usulan.aktif{background:var(--mint-s)}
+.opsi-usulan b{font-size:14.5px}
+.opsi-usulan span{font-size:12.5px;color:var(--abu)}
+.opsi-usulan .ket-usulan{color:#6a5fc9}
+.opsi-usulan .pil-rab{margin-top:4px}
+.kosong-usulan{padding:10px 12px}
+.info-usulan{margin:-4px 0 4px}
+.kotak-usulan{display:flex;flex-direction:column;gap:4px;background:#f1f6ff;color:#23345c;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.5}
+.kotak-usulan b{color:#1d3f8a}
+.peringatan-usulan{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff4e0;color:#7a4300;border-radius:10px;padding:8px 10px;margin-top:4px}
+.tautan-kecil{align-self:flex-start;border:0;background:none;color:var(--t8);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;padding:4px 0}
