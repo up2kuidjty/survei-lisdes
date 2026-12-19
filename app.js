@@ -409,7 +409,29 @@
     });
   }
   /* ---------- Laporan hasil survei ---------- */
-  S.lap = { q: '', up3: '', surveyor: '', status: '', hal: 1, per: 10 };
+  S.lap = { q: '', up3: '', surveyor: '', status: '', hal: 1, per: 10, periode: '', dari: '', sampai: '' };
+  /* tanggal survei sebuah baris laporan sebagai YYYY-MM-DD (waktu setempat): tgl_survei, atau perubahan terakhir bila kosong */
+  function tglIso(ms) { var d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function tglSurveiBaris(r) {
+    var v = r.tgl_survei || r.updated_at; if (!v) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v);
+    var t = Rules.waktu(v); return t ? tglIso(t) : '';
+  }
+  /* rentang tanggal dari pilihan cepat */
+  function rentangPeriode(p) {
+    var k = new Date(), hari = tglIso(k.getTime());
+    if (p === 'hari') return [hari, hari];
+    if (p === '7') return [tglIso(k.getTime() - 6 * 864e5), hari];
+    if (p === '30') return [tglIso(k.getTime() - 29 * 864e5), hari];
+    if (p === 'bulan') return [tglIso(new Date(k.getFullYear(), k.getMonth(), 1).getTime()), hari];
+    if (p === 'bulanlalu') return [tglIso(new Date(k.getFullYear(), k.getMonth() - 1, 1).getTime()), tglIso(new Date(k.getFullYear(), k.getMonth(), 0).getTime())];
+    return null;
+  }
+  function teksPeriode(f) {
+    if (!f.dari && !f.sampai) return '';
+    if (f.dari && f.sampai) return f.dari === f.sampai ? 'tanggal survei ' + tglPanjang(f.dari) : 'tanggal survei ' + tglPanjang(f.dari) + ' s.d. ' + tglPanjang(f.sampai);
+    return f.dari ? 'tanggal survei sejak ' + tglPanjang(f.dari) : 'tanggal survei sampai ' + tglPanjang(f.sampai);
+  }
   function tglPendek(v) { var t = Rules.waktu(v); return t ? new Date(t).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'; }
   function tglPanjang(v) { var t = /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? new Date(v + 'T00:00:00').getTime() : Rules.waktu(v); return t ? new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-'; }
   function namaOrang(v) { v = String(v || ''); return v.indexOf('@') > 0 ? v.split('@')[0].replace(/[._]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : v; }
@@ -428,6 +450,8 @@
   $('bLapRekap').addEventListener('click', function () { cetakRekapDaftar(barisLaporan()); });
   function barisLaporan() {
     var dasar = (S.baris || []).filter(function (r) { return !hanyaMilikSendiri() || milikSaya(r); });
+    var f = S.lap;
+    if (f.dari || f.sampai) dasar = dasar.filter(function (r) { var t = tglSurveiBaris(r); return t && (!f.dari || t >= f.dari) && (!f.sampai || t <= f.sampai); });
     return saringBaris(dasar, S.lap).sort(function (a, b) {
       return String(a.up3 || '').localeCompare(String(b.up3 || '')) || String(a.desa || '').localeCompare(String(b.desa || '')) || String(a.nama || '').localeCompare(String(b.nama || ''));
     });
@@ -440,11 +464,33 @@
     sr.appendChild(pilihSaring('UP3', f.up3, Rules.UP3_JATENG.concat(nilaiUnik(semua, 'up3')).filter(function (v, i, a) { return v && a.indexOf(v) === i; }).map(function (u) { return [u, u]; }), function (v) { f.up3 = v; f.hal = 1; isiLaporan(); }));
     if (!hanyaMilikSendiri()) sr.appendChild(pilihSaring('Surveyor', f.surveyor, nilaiUnik(semua, 'surveyor').map(function (u) { return [u, namaOrang(u)]; }), function (v) { f.surveyor = v; f.hal = 1; isiLaporan(); }));
     sr.appendChild(pilihSaring('Status', f.status, Object.keys(STATUS).map(function (k) { return [k, STATUS[k]]; }), function (v) { f.status = v; f.hal = 1; isiLaporan(); }));
+    // saringan tanggal survei: pilihan cepat atau rentang bebas
+    var inDari = el('input', { type: 'date', value: f.dari, 'aria-label': 'Tanggal survei dari', title: 'Tanggal survei dari', class: 'saring-tgl' });
+    var inSampai = el('input', { type: 'date', value: f.sampai, 'aria-label': 'Tanggal survei sampai', title: 'Tanggal survei sampai', class: 'saring-tgl' });
+    var rentang = el('span', { class: 'saring-rentang', hidden: f.periode !== 'pilih' }, [inDari, el('span', { class: 'kecil', text: 's.d.' }), inSampai]);
+    var per = el('select', { 'aria-label': 'Periode tanggal survei', onchange: function () {
+      f.periode = this.value; f.hal = 1;
+      var rg = rentangPeriode(f.periode);
+      if (rg) { f.dari = rg[0]; f.sampai = rg[1]; } else if (f.periode === '') { f.dari = ''; f.sampai = ''; }
+      inDari.value = f.dari; inSampai.value = f.sampai; rentang.hidden = f.periode !== 'pilih';
+      if (f.periode === 'pilih') inDari.focus();
+      isiLaporan();
+    } });
+    [['', 'Tgl survei: semua'], ['hari', 'Hari ini'], ['7', '7 hari terakhir'], ['30', '30 hari terakhir'], ['bulan', 'Bulan ini'], ['bulanlalu', 'Bulan lalu'], ['pilih', 'Pilih rentang tanggal...']].forEach(function (o) { per.appendChild(el('option', { value: o[0], text: o[1], selected: o[0] === f.periode })); });
+    function ubahRentang() {
+      f.dari = inDari.value; f.sampai = inSampai.value;
+      if (f.dari && f.sampai && f.dari > f.sampai) { var x = f.dari; f.dari = f.sampai; f.sampai = x; inDari.value = f.dari; inSampai.value = f.sampai; }
+      f.hal = 1; isiLaporan();
+    }
+    inDari.addEventListener('change', ubahRentang); inSampai.addEventListener('change', ubahRentang);
+    sr.appendChild(per); sr.appendChild(rentang);
   }
   function isiLaporan() {
     var f = S.lap, rows = barisLaporan(), box = $('isiLap'); box.innerHTML = '';
     var rk = $('ringkasLap'); rk.innerHTML = '';
-    [['Lokasi', rows.length, 'sesuai saringan'], ['Surveyor', nilaiUnik(rows, 'surveyor').length, 'petugas'], ['JTM', fmt(jumlah(rows, 'jtm_kms'), 3), 'kms'], ['JTR', fmt(jumlah(rows, 'jtr_kms'), 3), 'kms'],
+    var selesaiLap = rows.filter(function (r) { return SELESAI.indexOf(r.status_survei) >= 0; }).length, per = teksPeriode(f);
+    $('periodeLap').textContent = per ? 'Periode: ' + per.charAt(0).toUpperCase() + per.slice(1) + ' · ' + rows.length + ' lokasi' : '';
+    [['Lokasi', rows.length, per ? 'pada periode terpilih' : 'sesuai saringan'], ['Survei selesai', selesaiLap + ' / ' + rows.length, 'status survei selesai ke atas'], ['Surveyor', nilaiUnik(rows, 'surveyor').length, 'petugas'], ['JTM', fmt(jumlah(rows, 'jtm_kms'), 3), 'kms'], ['JTR', fmt(jumlah(rows, 'jtr_kms'), 3), 'kms'],
      ['Trafo', fmt(jumlah(rows, 'gardu_kva'), 0) + ' kVA', fmt(jumlah(rows, 'trafo1') + jumlah(rows, 'trafo3'), 0) + ' unit'], ['Calon pelanggan', fmt(jumlah(rows, 'capel'), 0), 'rumah'],
      ['RAB + PPN 11%', rupiahSingkat(jumlah(rows, 'b_total')), 'termasuk PPN 11%']].forEach(function (x) {
       rk.appendChild(el('div', { class: 'stat' }, [el('span', { text: x[0] }), el('b', { text: String(x[1]) }), el('i', { text: x[2] })]));
@@ -636,12 +682,13 @@
     var t = [0, 0, 0, 0, 0];
     var isi = rows.map(function (r, i) {
       t[0] += Number(r.jtm_kms) || 0; t[1] += Number(r.jtr_kms) || 0; t[2] += Number(r.gardu_kva) || 0; t[3] += Number(r.capel) || 0; t[4] += Number(r.b_total) || 0;
-      return [i + 1, (r.nama || r.dusun || '') + (r.desa ? ', ' + r.desa : ''), r.kecamatan || '', r.up3 || '', namaOrang(r.surveyor), STATUS[r.status_survei] || r.status_survei || '', fmt(r.jtm_kms, 3), fmt(r.jtr_kms, 3), fmt(r.gardu_kva, 0), fmt(r.capel, 0), rp(r.b_total)];
+      return [i + 1, (r.nama || r.dusun || '') + (r.desa ? ', ' + r.desa : ''), r.kecamatan || '', r.up3 || '', namaOrang(r.surveyor), STATUS[r.status_survei] || r.status_survei || '', tglPendek(r.tgl_survei || r.updated_at), fmt(r.jtm_kms, 3), fmt(r.jtr_kms, 3), fmt(r.gardu_kva, 0), fmt(r.capel, 0), rp(r.b_total)];
     });
-    isi.push({ kls: 'tot', sel: [{ v: 'TOTAL ' + rows.length + ' LOKASI', span: 6 }, fmt(t[0], 3), fmt(t[1], 3), fmt(t[2], 0), fmt(t[3], 0), rp(t[4])] });
-    var f = S.lap, sar = [f.up3 && 'UP3 ' + f.up3, f.surveyor && 'Surveyor ' + namaOrang(f.surveyor), f.status && STATUS[f.status], f.q && '"' + f.q + '"'].filter(Boolean).join(' · ');
+    var nSelesai = rows.filter(function (r) { return SELESAI.indexOf(r.status_survei) >= 0; }).length;
+    isi.push({ kls: 'tot', sel: [{ v: 'TOTAL ' + rows.length + ' LOKASI (' + nSelesai + ' SURVEI SELESAI)', span: 7 }, fmt(t[0], 3), fmt(t[1], 3), fmt(t[2], 0), fmt(t[3], 0), rp(t[4])] });
+    var f = S.lap, sar = [teksPeriode(f) && teksPeriode(f).charAt(0).toUpperCase() + teksPeriode(f).slice(1), f.up3 && 'UP3 ' + f.up3, f.surveyor && 'Surveyor ' + namaOrang(f.surveyor), f.status && STATUS[f.status], f.q && '"' + f.q + '"'].filter(Boolean).join(' · ');
     var html = '<article class="lp">' + kopLaporan('Rekap laporan hasil survei Lisdes') + '<div class="lp-judul"><h1>REKAP LAPORAN HASIL SURVEI LISDES</h1><p>' + h(sar || 'Semua lokasi') + ' · per ' + h(tglPanjang(new Date().toISOString().slice(0, 10))) + '</p></div>' +
-      tbl(['No', 'Lokasi', 'Kecamatan', 'UP3', 'Surveyor', 'Status', { t: 'JTM (kms)', n: 1 }, { t: 'JTR (kms)', n: 1 }, { t: 'Gardu (kVA)', n: 1 }, { t: 'Capel', n: 1 }, { t: 'RAB + PPN', n: 1 }], isi, 'lp-kecil') +
+      tbl(['No', 'Lokasi', 'Kecamatan', 'UP3', 'Surveyor', 'Status', 'Tgl survei', { t: 'JTM (kms)', n: 1 }, { t: 'JTR (kms)', n: 1 }, { t: 'Gardu (kVA)', n: 1 }, { t: 'Capel', n: 1 }, { t: 'RAB + PPN', n: 1 }], isi, 'lp-kecil') +
       '<p class="lp-cat">RAB termasuk PPN 11% (MDU + hardware + jasa + SLO + PPN), dihitung dengan format RAB UP2K Jateng dan Harga Satuan ' + h((RAB.harga && RAB.harga.versi) || '') + '.</p><footer class="lp-kaki">Dicetak dari Aplikasi Survei Lisdes UP2K Jateng · ' + h(new Date().toLocaleString('id-ID')) + '</footer></article>';
     cetakHTML(html, 'Rekap Laporan Survei Lisdes', true);
   }
