@@ -572,7 +572,7 @@
       ['Dusun/Dukuh', l.dusun || l.nama, 'UP3', r.up3], ['Desa', l.desa, 'ULP', l.ulp], ['Kecamatan', l.kecamatan, 'Penyulang / GI', [l.penyulang, l.gi].filter(Boolean).join(' / ')],
       ['Kabupaten', l.kabupaten, 'Jarak dari jaringan eksisting', l.jarak_eks_kms ? fmt(l.jarak_eks_kms, 3) + ' kms' : ''], ['Provinsi', r.provinsi, 'Tahap / tahun', [l.tahap, l.tahun].filter(Boolean).join(' / ')],
       ['Kode desa', l.kode_desa, 'Sumber anggaran', l.anggaran], ['Koordinat tiang awal', awal ? fmt(awal.lat, 6) + ', ' + fmt(awal.lon, 6) : '', 'Status survei', STATUS[l.status] || l.status],
-      ['Nama surveyor', namaOrang(r.surveyor), 'Tanggal survei', tglPanjang(r.tgl_survei)], ['Drafter (digambar)', (pf.digambar && pf.digambar.nama) || '', 'Pemeriksa', (pf.diperiksa && pf.diperiksa.nama) || ''],
+      ['Nama surveyor', namaOrang(r.surveyor), 'Tanggal survei', tglPanjang(r.tgl_survei)], ['Drafter (digambar)', namaDrafter(pf), 'Pemeriksa', (pf.diperiksa && pf.diperiksa.nama) || ''],
       ['No. gambar', l.no_gambar || '', 'Terakhir diubah', tglPendek(l.updated_at) + (l.diubah_oleh ? ' oleh ' + namaOrang(l.diubah_oleh) : '')]
     ]);
     // selfie petugas di sebelah tabel data lokasi
@@ -1081,23 +1081,27 @@
     if (j) j.L = tl;
   }
   /* ---------- paraf "Digambar": otomatis nama akun pengguna aplikasi, bisa dikunci manual ----------
-     paraf.digambar.manual = true  -> nama ketikan pengguna dipakai apa adanya
+     Mode otomatis: nama akun (misal petugas survei) diisikan ke kolom JABATAN, kolom nama dikosongkan,
+     sehingga kotak Digambar di lembar hanya berisi satu baris nama akun.
+     paraf.digambar.manual = true  -> jabatan dan nama ketikan pengguna dipakai apa adanya
      paraf.digambar.otomatis = true -> nama akun yang terakhir mengubah lokasi (disimpan, agar perangkat lain dan Rekap ikut)
      selain itu (data lama atau kosong) -> nama akun yang sedang memakai aplikasi */
   function namaAkun() { var s = Sync.sesi() || {}; return s.nama && s.nama !== 'Mode demo' ? s.nama : (s.email || ''); }
   function bacaParaf(l) { var pf = l.paraf || {}; if (typeof pf === 'string') { try { pf = JSON.parse(pf); } catch (e) { pf = {}; } } return pf; }
+  function digambarOto(nm, dg) { return Object.assign({}, dg || {}, { jabatan: nm, nama: '', otomatis: true, manual: false }); }
   function parafTampil(l) {
     var pf = Object.assign({}, bacaParaf(l)), dg = pf.digambar || {};
-    if (!dg.manual && !(dg.otomatis && dg.nama)) pf.digambar = Object.assign({}, dg, { nama: namaAkun() || dg.nama || '' });
+    if (!dg.manual && !(dg.otomatis && dg.jabatan)) { var nm = namaAkun(); if (nm) pf.digambar = digambarOto(nm, dg); }
     return pf;
   }
+  function namaDrafter(pf) { var dg = (pf || {}).digambar || {}; return dg.nama || (dg.otomatis ? dg.jabatan : '') || ''; }
   function docUntukLembar(d) { return Object.assign({}, d, { lokasi: Object.assign({}, d.lokasi, { paraf: parafTampil(d.lokasi) }) }); }
   function isiDigambarOtomatis(l) {
     var pf = bacaParaf(l), dg = pf.digambar || {}, nm = namaAkun(), peran = peranSaya();
     if (dg.manual || !nm) return;
-    if ((peran === 'VERIFIKATOR' || peran === 'MANAGER') && dg.otomatis && dg.nama) return; // pemeriksa tidak menggantikan nama drafter
-    if (dg.otomatis && dg.nama === nm) return;
-    pf.digambar = Object.assign({}, dg, { nama: nm, otomatis: true }); l.paraf = pf;
+    if ((peran === 'VERIFIKATOR' || peran === 'MANAGER') && dg.otomatis && dg.jabatan) return; // pemeriksa tidak menggantikan nama drafter
+    if (dg.otomatis && dg.jabatan === nm && !dg.nama) return;
+    pf.digambar = digambarOto(nm, dg); l.paraf = pf;
   }
   function simpan(d, tanpaAntre) {
     if (arsipTerkunci(d.lokasi) && d.lokasi.server_rev) {
@@ -2278,25 +2282,23 @@
       var d = pfNow[p[0]] || {};
       f.appendChild(el('h3', { text: p[1] }));
       var namaInp = el('input', { name: p[0] + '.nama', value: d.nama || '', placeholder: 'Nama' });
+      var jabLbl = isian(p[0] + '.jabatan', p[0] === 'digambar' ? 'Jabatan / petugas' : 'Jabatan', d.jabatan || p[2]), jabInp = jabLbl.querySelector('input');
       if (p[0] === 'digambar') {
-        // bawaan: otomatis nama akun pengguna; hilangkan centang untuk mengetik nama lain
+        // bawaan: otomatis, nama akun mengisi kolom jabatan dan kolom nama kosong; hilangkan centang untuk mengetik sendiri
+        var kunci = function (on) { [namaInp, jabInp].forEach(function (x) { x.readOnly = on; x.classList.toggle('terkunci', on); }); };
         var oto = !d.manual;
         cekOto = el('input', { type: 'checkbox', name: 'digambar.otomatis' }); cekOto.checked = oto;
-        var aturOto = function () {
-          if (cekOto.checked) { namaInp.value = parafTampil({ paraf: Object.assign({}, pfNow, { digambar: { nama: '' } }) }).digambar.nama; namaInp.readOnly = true; namaInp.classList.add('terkunci'); }
-          else { namaInp.readOnly = false; namaInp.classList.remove('terkunci'); if (d.manual) namaInp.value = d.nama || ''; namaInp.focus(); }
-        };
-        cekOto.addEventListener('change', aturOto);
-        f.appendChild(el('label', { class: 'cek' }, [cekOto, ' Otomatis: nama akun pengguna aplikasi (' + (namaAkun() || 'belum masuk') + ')']));
-        if (oto) { namaInp.value = (d.otomatis && d.nama) ? d.nama : namaAkun(); namaInp.readOnly = true; namaInp.classList.add('terkunci'); }
+        cekOto.addEventListener('change', function () {
+          if (cekOto.checked) { jabInp.value = (d.otomatis && d.jabatan) ? d.jabatan : namaAkun(); namaInp.value = ''; kunci(true); }
+          else { if (d.manual) { jabInp.value = d.jabatan || p[2]; namaInp.value = d.nama || ''; } kunci(false); jabInp.focus(); }
+        });
+        f.appendChild(el('label', { class: 'cek' }, [cekOto, ' Otomatis: nama akun pengguna aplikasi (' + (namaAkun() || 'belum masuk') + ') di kolom jabatan']));
+        if (oto) { jabInp.value = (d.otomatis && d.jabatan) ? d.jabatan : namaAkun(); namaInp.value = ''; kunci(true); }
       }
-      f.appendChild(el('div', { class: 'baris2' }, [
-        el('label', {}, ['Nama', namaInp]),
-        isian(p[0] + '.jabatan', 'Jabatan', d.jabatan || p[2])
-      ]));
+      f.appendChild(el('div', { class: 'baris2' }, [jabLbl, el('label', {}, ['Nama', namaInp])]));
       f.appendChild(el('div', { class: 'baris2' }, [
         isian(p[0] + '.tanggal', 'Tanggal', d.tanggal || '', { type: 'date' }),
-        el('button', { class: 'btn sek', type: 'button', text: 'Isi nama saya', style: 'align-self:end', onclick: function () { if (p[0] === 'digambar' && cekOto && cekOto.checked) { cekOto.checked = false; namaInp.readOnly = false; namaInp.classList.remove('terkunci'); } namaInp.value = namaAkun(); } })
+        p[0] === 'digambar' ? el('span') : el('button', { class: 'btn sek', type: 'button', text: 'Isi nama saya', style: 'align-self:end', onclick: function () { namaInp.value = namaAkun(); } })
       ]));
     });
     f.appendChild(el('div', { class: 'aksi' }, [el('button', { class: 'btn', type: 'submit', text: 'Simpan' }), el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: tutupSheet })]));
@@ -2307,8 +2309,8 @@
       l.nama = l.dusun;
       var pfBaru = bacaParaf(l);
       PERAN_PARAF.forEach(function (p) { pfBaru[p[0]] = { nama: v[p[0] + '.nama'], jabatan: v[p[0] + '.jabatan'] || p[2], tanggal: v[p[0] + '.tanggal'] }; });
-      if (cekOto && cekOto.checked) { pfBaru.digambar.nama = namaAkun() || pfBaru.digambar.nama; pfBaru.digambar.otomatis = true; }
-      else if (pfBaru.digambar.nama) pfBaru.digambar.manual = true;
+      if (cekOto && cekOto.checked) { var nmA = namaAkun(); if (nmA) pfBaru.digambar = digambarOto(nmA, { tanggal: pfBaru.digambar.tanggal }); else pfBaru.digambar.otomatis = true; }
+      else pfBaru.digambar.manual = true;
       l.paraf = pfBaru;
       simpan(S.doc).then(function () { tutupSheet(); judulLokasi(); rekap(); toast('Data lembar disimpan.'); });
     });

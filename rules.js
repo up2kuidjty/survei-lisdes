@@ -671,7 +671,7 @@ var Rules = (function () {
     r.status_survei = l.status || 'DRAF';
     r.tahun_program = tahunProgram(l);
     var pf = l.paraf || {}; if (typeof pf === 'string') { try { pf = JSON.parse(pf); } catch (e) { pf = {}; } }
-    r.surveyor = l.surveyor || l.dibuat_oleh || ''; r.dibuat_oleh = l.dibuat_oleh || ''; r.drafter = (pf.digambar && pf.digambar.nama) || '';
+    r.surveyor = l.surveyor || l.dibuat_oleh || ''; r.dibuat_oleh = l.dibuat_oleh || ''; var dg = pf.digambar || {}; r.drafter = dg.nama || (dg.otomatis ? dg.jabatan : '') || ''; // mode otomatis: nama akun ada di kolom jabatan
     r.tgl_survei = l.tgl_survei || l.created_at || '';
     r.n_tiang = aktif.length; r.n_rumah = rumah.length;
     r.n_catatan = val.filter(function (v) { return v.lv === 'err'; }).length;
