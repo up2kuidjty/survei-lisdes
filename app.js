@@ -942,6 +942,7 @@
   function muatUsulan(paksa) {
     if (USULAN.sedang) return USULAN.sedang;
     USULAN.sedang = DB.get('meta', 'usulan').then(function (c) {
+      if (c && c.versi !== 2) c = null; // daftar lama (terbaca dari tab dasbor) dibuang
       if (c) USULAN.data = c;
       var basi = !c || Date.now() - (c.disimpan || 0) > 10 * 60 * 1000;
       if (!(paksa || basi) || !bisaKeServer()) return USULAN.data;
@@ -1032,7 +1033,11 @@
     muatUsulan(false).then(function (d) {
       if (!d || !d.baris) { info.textContent = USULAN.galat ? 'Daftar usulan belum bisa dimuat: ' + USULAN.galat : 'Daftar usulan belum tersedia di perangkat ini (perlu sinyal sekali). Isi manual tetap bisa.'; return; }
       var sisa = d.baris.filter(function (b) { return !b.lokasi; }).length;
-      info.textContent = 'Ketik nama dusun atau desa untuk memilih dari ' + fmt(d.baris.length, 0) + ' usulan (' + fmt(sisa, 0) + ' belum jadi lokasi) · ' + d.sumber + '.';
+      info.textContent = 'Ketik nama dusun atau desa untuk memilih dari ' + fmt(d.baris.length, 0) + ' usulan (' + fmt(sisa, 0) + ' belum jadi lokasi) · ' + d.sumber + (d.tab ? ', tab ' + d.tab : '') + '. ';
+      info.appendChild(el('button', { type: 'button', class: 'tautan-kecil', text: 'Muat ulang daftar', onclick: function () {
+        info.textContent = 'Memuat ulang daftar usulan...'; USULAN.sedang = null;
+        muatUsulan(true).then(function (d2) { info.textContent = d2 && d2.baris ? 'Daftar usulan diperbarui: ' + fmt(d2.baris.length, 0) + ' usulan.' : 'Daftar usulan belum bisa dimuat.'; if (document.activeElement === inp.dusun) tampilDaftar(); });
+      } }));
       if (document.activeElement === inp.dusun) tampilDaftar();
     }).catch(function (e) { info.textContent = 'Daftar usulan belum bisa dimuat: ' + e.message; });
     f.appendChild(el('div', { class: 'aksi' }, [el('button', { class: 'btn', type: 'submit', text: 'Buat' }), el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: tutupSheet })]));
