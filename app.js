@@ -2520,7 +2520,7 @@
   /* ---------- tahun program ----------
    * Semua menu menampilkan lokasi satu tahun program (pemilih di kepala halaman). Tahun sebelum tahun berjalan
    * adalah arsip: bisa dilihat dan diunduh; mengubah dan menghapus hanya admin. */
-  var PROG = { berjalan: new Date().getFullYear(), tahunData: {} };
+  var PROG = { berjalan: Math.max(2027, new Date().getFullYear()), tahunData: {} }; // tahun berjalan bawaan sebelum pengaturan server termuat
   function tahunDipilih() {
     var t = 0; try { t = Number(localStorage.getItem('lisdes_tahun_program')); } catch (e) {}
     return t >= 2000 && t <= 2100 ? t : PROG.berjalan;
@@ -2541,8 +2541,12 @@
       }, function () { isiPilihTahun(); return PROG; });
     });
   }
+  var TAHUN_RENCANA_AKHIR = 2029;
   function daftarTahun() {
-    var t = {}; [PROG.berjalan, PROG.berjalan + 1, tahunDipilih()].concat(Object.keys(PROG.tahunData).map(Number)).forEach(function (x) { if (x >= 2000 && x <= 2100) t[x] = 1; });
+    // tahun rencana: sampai 2029 (roadmap Lisdes), dan selalu minimal 3 tahun setelah tahun berjalan
+    var t = {}, akhir = Math.max(TAHUN_RENCANA_AKHIR, PROG.berjalan + 3);
+    for (var y = PROG.berjalan; y <= akhir; y++) t[y] = 1;
+    [tahunDipilih()].concat(Object.keys(PROG.tahunData).map(Number)).forEach(function (x) { if (x >= 2000 && x <= 2100) t[x] = 1; });
     (S.semuaTahun || []).forEach(function (x) { t[x] = 1; });
     return Object.keys(t).map(Number).sort(function (a, b) { return b - a; });
   }
