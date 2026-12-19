@@ -630,3 +630,4 @@ body.mode-arsip .pilih-tahun{background:#fff4e0;color:#8a4b00}
 .kotak-usulan b{color:#1d3f8a}
 .peringatan-usulan{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff4e0;color:#7a4300;border-radius:10px;padding:8px 10px;margin-top:4px}
 .tautan-kecil{align-self:flex-start;border:0;background:none;color:var(--t8);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;padding:4px 0}
+.form input.terkunci{background:var(--abu1,#eef1f4);color:#44525d}

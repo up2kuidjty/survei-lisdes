@@ -517,7 +517,7 @@
         if (x[1]) { var m = x[1].meta || {}; fa.dataUrl = x[1].dataUrl; fa.lat = m.lat || tA.lat; fa.lon = m.lon || tA.lon; fa.waktu = [m.tanggal, m.jam].filter(Boolean).join(' ').replace(/^\w+, /, ''); }
       }
       var svg = [];
-      try { svg = Lembar.halaman(d, MASTER, { judul: 'GAMBAR RENCANA', baris: CONFIG.BARIS_KOLOM_REKAP, noGambar: l.no_gambar || '1/1', fotoAwal: fa, halaman: 'auto', orientasi: 'auto', latar: null }); } catch (e) { svg = []; }
+      try { svg = Lembar.halaman(docUntukLembar(d), MASTER, { judul: 'GAMBAR RENCANA', baris: CONFIG.BARIS_KOLOM_REKAP, noGambar: l.no_gambar || '1/1', fotoAwal: fa, halaman: 'auto', orientasi: 'auto', latar: null }); } catch (e) { svg = []; }
       return { selfie: x[0], lembar: svg };
     });
   }
@@ -556,7 +556,7 @@
     ek = ek || {};
     var l = d.lokasi, r = Rules.ringkasLokasi(d, MASTER), kt = Rules.keterangan(d, MASTER), rk = Rules.rekap(d, MASTER, 9999), val = Rules.validasi(d, MASTER);
     var info = {}; (MASTER.kode || []).forEach(function (k) { info[k.k] = k; });
-    var pf = l.paraf || {}; if (typeof pf === 'string') { try { pf = JSON.parse(pf); } catch (e) { pf = {}; } }
+    var pf = parafTampil(l);
     var aktif = (d.tiang || []).filter(function (t) { return !t.dihapus; }), baru = aktif.filter(function (t) { return t.status_aset !== 'EKSISTING'; });
     var rumah = (d.rumah || []).filter(function (x) { return !x.dihapus; }), calon = rumah.filter(function (x) { return x.status === 'CALON'; });
     var va = calon.reduce(function (a, x) { return a + (Number(x.daya_va) || 0); }, 0);
@@ -1080,12 +1080,32 @@
     if (!j || j.L !== tl || !d.lokasi.updated_at) d.lokasi.updated_at = now;
     if (j) j.L = tl;
   }
+  /* ---------- paraf "Digambar": otomatis nama akun pengguna aplikasi, bisa dikunci manual ----------
+     paraf.digambar.manual = true  -> nama ketikan pengguna dipakai apa adanya
+     paraf.digambar.otomatis = true -> nama akun yang terakhir mengubah lokasi (disimpan, agar perangkat lain dan Rekap ikut)
+     selain itu (data lama atau kosong) -> nama akun yang sedang memakai aplikasi */
+  function namaAkun() { var s = Sync.sesi() || {}; return s.nama && s.nama !== 'Mode demo' ? s.nama : (s.email || ''); }
+  function bacaParaf(l) { var pf = l.paraf || {}; if (typeof pf === 'string') { try { pf = JSON.parse(pf); } catch (e) { pf = {}; } } return pf; }
+  function parafTampil(l) {
+    var pf = Object.assign({}, bacaParaf(l)), dg = pf.digambar || {};
+    if (!dg.manual && !(dg.otomatis && dg.nama)) pf.digambar = Object.assign({}, dg, { nama: namaAkun() || dg.nama || '' });
+    return pf;
+  }
+  function docUntukLembar(d) { return Object.assign({}, d, { lokasi: Object.assign({}, d.lokasi, { paraf: parafTampil(d.lokasi) }) }); }
+  function isiDigambarOtomatis(l) {
+    var pf = bacaParaf(l), dg = pf.digambar || {}, nm = namaAkun(), peran = peranSaya();
+    if (dg.manual || !nm) return;
+    if ((peran === 'VERIFIKATOR' || peran === 'MANAGER') && dg.otomatis && dg.nama) return; // pemeriksa tidak menggantikan nama drafter
+    if (dg.otomatis && dg.nama === nm) return;
+    pf.digambar = Object.assign({}, dg, { nama: nm, otomatis: true }); l.paraf = pf;
+  }
   function simpan(d, tanpaAntre) {
     if (arsipTerkunci(d.lokasi) && d.lokasi.server_rev) {
       // arsip: perubahan tidak disimpan; kembalikan tampilan ke data tersimpan
       toast('Lokasi program ' + Rules.tahunProgram(d.lokasi) + ' sudah diarsipkan. Hanya admin yang bisa mengubah.');
       return DB.get('docs', d.lokasi.id).then(function (x) { if (x && S.doc && S.doc.lokasi.id === x.lokasi.id) { S.doc = x; bangunJejak(x); try { gambar(); } catch (e) {} } });
     }
+    isiDigambarOtomatis(d.lokasi);
     Rules.perbaruiSemua(d, { netral: d.lokasi.netral });
     tandaiUbah(d);
     return DB.put('docs', d.lokasi.id, d).then(function () { if (!tanpaAntre && !Sync.modeDemo()) return Sync.antre(d.lokasi.id); });
@@ -2124,7 +2144,7 @@
     function tungguLatar() { if (Latar.sedangMemuat()) { toast('Peta dasar masih dimuat. Tunggu sebentar lalu coba lagi.'); return true; } return false; }
     function gambarLembar(fotoAwal) {
       fotoTerakhir = fotoAwal;
-      daftarSvg = Lembar.halaman(d, MASTER, { judul: S.judulLembar, baris: CONFIG.BARIS_KOLOM_REKAP, noGambar: '1/1', fotoAwal: fotoAwal, halaman: S.halLembar, orientasi: S.arahLembar,
+      daftarSvg = Lembar.halaman(docUntukLembar(d), MASTER, { judul: S.judulLembar, baris: CONFIG.BARIS_KOLOM_REKAP, noGambar: '1/1', fotoAwal: fotoAwal, halaman: S.halLembar, orientasi: S.arahLembar,
         latar: S.latarLembar ? function (pr, area) { return Latar.minta(S.latarLembar, pr, area); } : null });
       wadah.innerHTML = ''; // SVG disusun sendiri dan seluruh teksnya sudah di-escape di lembar.js
       daftarSvg.forEach(function (sv) { var k = el('div', { class: 'lembar' + (S.zoomLembar ? ' zoom' : '') }); k.innerHTML = sv; wadah.appendChild(k); });
@@ -2243,7 +2263,6 @@
   var PERAN_PARAF = [['digambar', 'Digambar', 'TL. konc. Lisdes'], ['diperiksa', 'Diperiksa', 'TL. konc. Lisdes'], ['disetujui', 'Disetujui', 'Manager UP2K']];
   function editLembar() {
     var l = S.doc.lokasi, f = el('form', { class: 'form' });
-    l.paraf = l.paraf || {};
     f.appendChild(el('h2', { text: 'Data lembar gambar' }));
     f.appendChild(el('p', { class: 'kecil', text: 'Perubahan identitas lokasi juga mengubah judul lokasi dan tab Info.' }));
     function isian(nama, label, nilai, attr) { return el('label', {}, [label, el('input', Object.assign({ name: nama, value: nilai || '' }, attr || {}))]); }
@@ -2254,17 +2273,30 @@
     f.appendChild(isian('perihal', 'Perihal', l.perihal));
     f.appendChild(el('div', { class: 'baris2' }, [isian('no_gambar', 'No. Gambar', l.no_gambar || '1/1', { placeholder: '1/1' }), el('span')]));
     var ses = Sync.sesi() || {};
+    var pfNow = bacaParaf(l), cekOto = null;
     PERAN_PARAF.forEach(function (p) {
-      var d = l.paraf[p[0]] || {};
+      var d = pfNow[p[0]] || {};
       f.appendChild(el('h3', { text: p[1] }));
       var namaInp = el('input', { name: p[0] + '.nama', value: d.nama || '', placeholder: 'Nama' });
+      if (p[0] === 'digambar') {
+        // bawaan: otomatis nama akun pengguna; hilangkan centang untuk mengetik nama lain
+        var oto = !d.manual;
+        cekOto = el('input', { type: 'checkbox', name: 'digambar.otomatis' }); cekOto.checked = oto;
+        var aturOto = function () {
+          if (cekOto.checked) { namaInp.value = parafTampil({ paraf: Object.assign({}, pfNow, { digambar: { nama: '' } }) }).digambar.nama; namaInp.readOnly = true; namaInp.classList.add('terkunci'); }
+          else { namaInp.readOnly = false; namaInp.classList.remove('terkunci'); if (d.manual) namaInp.value = d.nama || ''; namaInp.focus(); }
+        };
+        cekOto.addEventListener('change', aturOto);
+        f.appendChild(el('label', { class: 'cek' }, [cekOto, ' Otomatis: nama akun pengguna aplikasi (' + (namaAkun() || 'belum masuk') + ')']));
+        if (oto) { namaInp.value = (d.otomatis && d.nama) ? d.nama : namaAkun(); namaInp.readOnly = true; namaInp.classList.add('terkunci'); }
+      }
       f.appendChild(el('div', { class: 'baris2' }, [
         el('label', {}, ['Nama', namaInp]),
         isian(p[0] + '.jabatan', 'Jabatan', d.jabatan || p[2])
       ]));
       f.appendChild(el('div', { class: 'baris2' }, [
         isian(p[0] + '.tanggal', 'Tanggal', d.tanggal || '', { type: 'date' }),
-        el('button', { class: 'btn sek', type: 'button', text: 'Isi nama saya', style: 'align-self:end', onclick: function () { namaInp.value = ses.nama && ses.nama !== 'Mode demo' ? ses.nama : (ses.email || ''); } })
+        el('button', { class: 'btn sek', type: 'button', text: 'Isi nama saya', style: 'align-self:end', onclick: function () { if (p[0] === 'digambar' && cekOto && cekOto.checked) { cekOto.checked = false; namaInp.readOnly = false; namaInp.classList.remove('terkunci'); } namaInp.value = namaAkun(); } })
       ]));
     });
     f.appendChild(el('div', { class: 'aksi' }, [el('button', { class: 'btn', type: 'submit', text: 'Simpan' }), el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: tutupSheet })]));
@@ -2273,7 +2305,11 @@
       var v = {}; new FormData(f).forEach(function (val, k) { v[k] = String(val).trim(); });
       ['dusun', 'desa', 'kecamatan', 'kabupaten', 'ulp', 'up3', 'perihal', 'no_gambar'].forEach(function (k) { l[k] = v[k] || ''; });
       l.nama = l.dusun;
-      PERAN_PARAF.forEach(function (p) { l.paraf[p[0]] = { nama: v[p[0] + '.nama'], jabatan: v[p[0] + '.jabatan'] || p[2], tanggal: v[p[0] + '.tanggal'] }; });
+      var pfBaru = bacaParaf(l);
+      PERAN_PARAF.forEach(function (p) { pfBaru[p[0]] = { nama: v[p[0] + '.nama'], jabatan: v[p[0] + '.jabatan'] || p[2], tanggal: v[p[0] + '.tanggal'] }; });
+      if (cekOto && cekOto.checked) { pfBaru.digambar.nama = namaAkun() || pfBaru.digambar.nama; pfBaru.digambar.otomatis = true; }
+      else if (pfBaru.digambar.nama) pfBaru.digambar.manual = true;
+      l.paraf = pfBaru;
       simpan(S.doc).then(function () { tutupSheet(); judulLokasi(); rekap(); toast('Data lembar disimpan.'); });
     });
     bukaSheet(f);
