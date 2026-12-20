@@ -2021,49 +2021,63 @@
     });
   }
 
-  /* ---------- foto selfie petugas: diminta sebelum tiang awal ditandai ---------- */
-  function perluSelfie() { return S.doc && !S.doc.lokasi.selfie && !tiangAktif().length; }
-  function mintaSelfie(titik, ulang) {
+  /* ---------- foto selfie petugas: ditawarkan sebelum tiang awal ditandai, boleh dilewati dan ditambahkan belakangan ----------
+     Sumber foto: kamera depan atau file/galeri. Untuk foto dari file, koordinat cap diambil dari tiang awal (bila sudah ada)
+     supaya upload belakangan dari kantor tidak tercap koordinat kantor. */
+  function perluSelfie() { return S.doc && !S.doc.lokasi.selfie && !S.doc.lokasi.selfie_lewati && !tiangAktif().length; }
+  function mintaSelfie(titik, mode) { // mode: undefined (sebelum tiang awal), 'ulang', 'tambah'
     return new Promise(function (selesai) {
-      var l = S.doc.lokasi, ses = Sync.sesi() || {};
-      var fin = el('input', { type: 'file', accept: 'image/*', capture: 'user', style: 'display:none' });
+      var l = S.doc.lokasi, ses = Sync.sesi() || {}, ulang = mode === 'ulang', awal = !mode;
+      var finKamera = el('input', { type: 'file', accept: 'image/*', capture: 'user', style: 'display:none' });
+      var finFile = el('input', { type: 'file', accept: 'image/*', style: 'display:none' });
       var status = el('p', { class: 'kecil' });
-      var tombol = el('button', { class: 'btn btn-besar', type: 'button', text: 'Ambil foto selfie', onclick: function () { fin.click(); } });
-      fin.addEventListener('change', function () {
-        var file = fin.files && fin.files[0]; if (!file) return;
-        tombol.disabled = true; status.textContent = 'Memproses foto dan mengambil posisi GPS...';
-        var waktu = file.lastModified && Math.abs(Date.now() - file.lastModified) < 864e5 * 30 ? file.lastModified : Date.now();
+      var tKamera = el('button', { class: 'btn btn-besar', type: 'button', text: 'Ambil foto selfie', onclick: function () { finKamera.click(); } });
+      var tFile = el('button', { class: 'btn sek', type: 'button', text: 'Pilih dari file / galeri', onclick: function () { finFile.click(); } });
+      function proses(file, dariFile) {
+        if (!file) return;
+        tKamera.disabled = tFile.disabled = true; status.textContent = 'Memproses foto' + (dariFile ? '...' : ' dan mengambil posisi GPS...');
+        var waktu = file.lastModified && Math.abs(Date.now() - file.lastModified) < 864e5 * 60 ? file.lastModified : Date.now();
         var lama = Date.now() - waktu > 30 * 60000;
-        posisiCepat({ lat: titik ? titik.lat : NaN, lon: titik ? titik.lon : NaN }).then(function (pos) {
+        var t0 = tiangAktif()[0], cari;
+        if (dariFile && t0 && isFinite(t0.lat)) cari = Promise.resolve({ lat: t0.lat, lon: t0.lon, acc: t0.akurasi, sumber: 'tiang awal ' + t0.no });
+        else if (dariFile && titik && isFinite(titik.lat)) cari = Promise.resolve({ lat: titik.lat, lon: titik.lon, acc: '', sumber: 'titik tiang awal' });
+        else cari = posisiCepat({ lat: titik ? titik.lat : NaN, lon: titik ? titik.lon : NaN });
+        cari.then(function (pos) {
           var w = waktuWIB(waktu), adaPos = isFinite(pos.lat) && isFinite(pos.lon);
           var meta = {
             tanggal: w.tanggal, jam: w.jam, waktu_iso: w.iso,
             tiang: 'Selfie petugas survei · ' + (l.surveyor || ses.nama || ses.email || ''),
             wilayah: [awalan('Dusun', l.dusun || l.nama || '-'), awalan('Desa', l.desa), awalan('Kec.', l.kecamatan, 'Kecamatan'), awalan('Kab.', l.kabupaten, 'Kabupaten')].filter(Boolean).join(', '),
             koordinat: adaPos ? Number(pos.lat).toFixed(6) + ', ' + Number(pos.lon).toFixed(6) + (pos.acc ? ' · ±' + Math.round(pos.acc) + ' m' : '') + ' (' + pos.sumber + ')' : 'koordinat belum tersedia',
-            unit: [l.ulp ? 'ULP ' + l.ulp : '', l.up3 ? 'UP3 ' + l.up3 : '', 'Mulai survei'].filter(Boolean).join(' · '),
+            unit: [l.ulp ? 'ULP ' + l.ulp : '', l.up3 ? 'UP3 ' + l.up3 : '', dariFile ? 'Diunggah dari file' : 'Mulai survei'].filter(Boolean).join(' · '),
             lat: adaPos ? pos.lat : '', lon: adaPos ? pos.lon : '', akurasi: pos.acc || '', sumber_koordinat: pos.sumber, tiang_no: 'SELFIE',
-            dusun: l.dusun || l.nama || '', desa: l.desa || '', surveyor: ses.email || ''
+            dusun: l.dusun || l.nama || '', desa: l.desa || '', surveyor: ses.email || '', sumber_foto: dariFile ? 'FILE' : 'KAMERA'
           };
           return olahFoto(file, meta);
         }).then(function (h) {
           var fid = uid('FS');
           return DB.put('foto', fid, { blob: h.blob, meta: h.meta, tiang_id: '', rumah_id: '', jenis: 'SELFIE', lokasi_id: l.id, created_at: Date.now() })
             .then(function () { return Sync.modeDemo() ? null : Sync.antreFoto(fid); })
-            .then(function () { l.selfie = fid; l.selfie_at = h.meta.waktu_iso; l.updated_at = Date.now(); return simpan(S.doc); })
+            .then(function () { l.selfie = fid; l.selfie_at = h.meta.waktu_iso; l.selfie_lewati = false; l.updated_at = Date.now(); return simpan(S.doc); })
             .then(function () {
               tutupSheet();
-              toast(lama ? 'Selfie tersimpan, tetapi foto diambil lebih dari 30 menit lalu. Cap waktu memakai waktu foto asli.' : 'Selfie petugas bercap waktu tersimpan. Silakan tandai tiang awal.');
+              toast((lama ? 'Selfie tersimpan. Cap waktu memakai waktu foto asli (' + h.meta.tanggal + ' ' + h.meta.jam + ').' : 'Selfie petugas bercap waktu tersimpan.') + (awal ? ' Silakan tandai tiang awal.' : ''));
               selesai(true);
             });
-        }).catch(function (e) { tombol.disabled = false; status.textContent = 'Gagal memproses foto: ' + e.message; });
-      });
+        }).catch(function (e) { tKamera.disabled = tFile.disabled = false; status.textContent = 'Gagal memproses foto: ' + e.message; });
+      }
+      finKamera.addEventListener('change', function () { proses(finKamera.files && finKamera.files[0], false); });
+      finFile.addEventListener('change', function () { proses(finFile.files && finFile.files[0], true); });
       var isi = el('div', { class: 'selfie-minta' }, [
         el('div', { class: 'selfie-ikon' }, [ikon('M12 12a4 4 0 100-8 4 4 0 000 8zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z')]),
-        el('h2', { text: ulang ? 'Ambil ulang selfie petugas' : 'Foto selfie dulu sebelum mulai' }),
-        el('p', { text: 'Sebelum menandai tiang awal, ambil foto selfie Anda di lokasi survei. Foto diberi cap tanggal, jam, koordinat, dan nama lokasi, lalu dipakai di laporan hasil survei.' }),
-        tombol, fin, status,
-        el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: function () { tutupSheet(); selesai(false); } })
+        el('h2', { text: ulang ? 'Ganti selfie petugas' : (awal ? 'Foto selfie petugas' : 'Tambah selfie petugas') }),
+        el('p', { text: (awal ? 'Ambil foto selfie Anda di lokasi survei, atau lewati dulu dan tambahkan belakangan dari tab Info. ' : '') + 'Foto diberi cap tanggal, jam, koordinat, dan nama lokasi, lalu dipakai di laporan hasil survei.' }),
+        tKamera, tFile, finKamera, finFile, status,
+        awal ? el('button', { class: 'btn sek', type: 'button', text: 'Lewati, tambahkan nanti', onclick: function () {
+          // tidak ditanya lagi untuk lokasi ini; laporan menandai selfie belum ada
+          l.selfie_lewati = true; l.updated_at = Date.now(); simpan(S.doc); tutupSheet();
+          toast('Selfie dilewati. Tambahkan kapan saja dari tab Info.'); selesai(true);
+        } }) : el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: function () { tutupSheet(); selesai(false); } })
       ]);
       bukaSheet(isi);
     });
@@ -2476,13 +2490,17 @@
       return el('label', {}, [label, inp]);
     }
     f.appendChild(el('div', { class: 'baris2' }, [isian('surveyor', 'Nama surveyor', { attr: { placeholder: 'Nama petugas survei' } }), isian('tgl_survei', 'Tanggal survei', { attr: { type: 'date' } })]));
-    var kotakSelfie = el('div', { class: 'selfie-info' }, [el('span', { class: 'kecil', text: l.selfie ? 'Memuat selfie petugas...' : 'Belum ada selfie petugas. Selfie diminta saat menandai tiang awal.' })]);
+    var kotakSelfie = el('div', { class: 'selfie-info' });
+    if (!l.selfie) {
+      kotakSelfie.appendChild(el('div', {}, [el('b', { text: 'Selfie petugas survei' }), el('span', { class: 'kecil', text: 'Belum ada. Bisa ditambahkan kapan saja dari kamera atau file; laporan hasil survei memakai foto ini.' }),
+        bolehUbah() ? el('button', { class: 'btn sek', type: 'button', text: 'Tambah selfie', onclick: function () { mintaSelfie(null, 'tambah').then(function (ok) { if (ok) info(); }); } }) : null]));
+    } else kotakSelfie.appendChild(el('span', { class: 'kecil', text: 'Memuat selfie petugas...' }));
     f.appendChild(kotakSelfie);
     if (l.selfie) fotoKecil(l.selfie).then(function (fx) {
       kotakSelfie.innerHTML = '';
       if (fx) kotakSelfie.appendChild(el('img', { src: fx.dataUrl, alt: 'Selfie petugas survei' }));
-      kotakSelfie.appendChild(el('div', {}, [el('b', { text: 'Selfie petugas survei' }), el('span', { class: 'kecil', text: fx ? [fx.meta.tanggal, fx.meta.jam].filter(Boolean).join(' ') : 'Foto belum bisa dibuka di perangkat ini.' }),
-        bolehUbah() ? el('button', { class: 'btn sek', type: 'button', text: 'Ambil ulang', onclick: function () { mintaSelfie(null, true).then(function (ok) { if (ok) info(); }); } }) : null]));
+      kotakSelfie.appendChild(el('div', {}, [el('b', { text: 'Selfie petugas survei' }), el('span', { class: 'kecil', text: fx ? [fx.meta.tanggal, fx.meta.jam].filter(Boolean).join(' ') + (fx.meta.sumber_foto === 'FILE' ? ' · dari file' : '') : 'Foto belum bisa dibuka di perangkat ini.' }),
+        bolehUbah() ? el('button', { class: 'btn sek', type: 'button', text: 'Ganti selfie', onclick: function () { mintaSelfie(null, 'ulang').then(function (ok) { if (ok) info(); }); } }) : null]));
     });
     f.appendChild(el('div', { class: 'baris2' }, [isian('tahap', 'Tahap', { attr: { list: 'dlTahap', placeholder: 'TAHAP 4' } }), isian('tahun', 'Tahun roadmap', { angka: true, attr: { type: 'number', placeholder: '2026' } })]));
     // tahun program: menentukan menu tahun mana yang memuat lokasi ini dan harga satuan yang dipakai
