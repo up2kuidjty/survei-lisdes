@@ -269,18 +269,50 @@
       });
     }).catch(function (e) { toast('Gagal menghapus: ' + e.message); });
   }
-  /* lokasi yang dihapus dari perangkat lain: buang salinannya di sini */
-  function sinkronHapusan() {
+  /* Pencocokan perangkat dengan server (sumber kebenaran: tab Lokasi di server).
+     - lokasi yang pernah tersimpan di server (server_rev > 0) tetapi sudah tidak ada di sana: dihapus dari perangkat,
+       termasuk bila dihapus langsung di spreadsheet atau lewat pembersihan database (tanpa tanda hapus);
+     - data contoh rekaan dibuang saat memakai akun sungguhan;
+     - lokasi yang belum pernah terkirim (server_rev 0) tetap disimpan dan dikirim lewat antrean.
+     Dijalankan saat membuka beranda, saat sinyal kembali, dan saat aplikasi dibuka lagi (paling sering tiap 20 detik). */
+  var cocokTerakhir = 0, cocokJalan = null;
+  function sinkronHapusan(paksa) {
     if (Sync.modeDemo() || !navigator.onLine || !Sync.sesi() || Sync.sesi().kedaluwarsa) return Promise.resolve(0);
-    return Sync.api('lokasiTerhapus', {}).then(function (daftar) {
-      var ids = (daftar || []).map(function (x) { return x.lokasi_id; });
-      if (!ids.length) return 0;
-      return semuaDoc().then(function (dd) {
-        var kena = dd.filter(function (d) { return ids.indexOf(d.lokasi.id) >= 0; });
-        return Promise.all(kena.map(function (d) { return bersihkanLokal(d.lokasi.id); })).then(function () { return kena.length; });
+    if (cocokJalan) return cocokJalan;
+    if (!paksa && Date.now() - cocokTerakhir < 20000) return Promise.resolve(0);
+    cocokTerakhir = Date.now();
+    cocokJalan = semuaDoc().then(function (dd) {
+      var contohRekaan = dd.filter(function (d) { return d.lokasi.perihal === 'Contoh data rekaan untuk mencoba aplikasi' || /^Contoh Dusun Sukamaju/.test(d.lokasi.nama || ''); });
+      var periksa = dd.filter(function (d) { return Number(d.lokasi.server_rev) > 0 && contohRekaan.indexOf(d) < 0; });
+      var tanya = periksa.length ? Sync.api('cekLokasi', { ids: periksa.map(function (d) { return d.lokasi.id; }) }) : Promise.resolve({ hilang: [] });
+      return tanya.then(function (h) {
+        var hilang = (h && h.hilang) || [];
+        var buang = contohRekaan.map(function (d) { return d.lokasi.id; }).concat(hilang);
+        if (!buang.length) return 0;
+        return Promise.all(buang.map(bersihkanLokal)).then(function () {
+          if (hilang.length) toast(hilang.length + ' lokasi yang sudah dihapus di server dibersihkan dari perangkat ini.');
+          else if (Sync.sesi() && !Sync.sesi().demo) toast('Data contoh rekaan dibersihkan dari perangkat ini.');
+          return buang.length;
+        });
       });
-    }, function () { return 0; });
+    }, function () { return 0; }).catch(function () {
+      // server lama tanpa cekLokasi: pakai daftar tanda hapus seperti sebelumnya
+      return Sync.api('lokasiTerhapus', {}).then(function (daftar) {
+        var ids = (daftar || []).map(function (x) { return x.lokasi_id; });
+        return semuaDoc().then(function (dd) {
+          var kena = dd.filter(function (d) { return ids.indexOf(d.lokasi.id) >= 0; });
+          return Promise.all(kena.map(function (d) { return bersihkanLokal(d.lokasi.id); })).then(function () { return kena.length; });
+        });
+      }, function () { return 0; });
+    }).then(function (n) { cocokJalan = null; return n; }, function () { cocokJalan = null; return 0; });
+    return cocokJalan;
   }
+  function segarkanSetelahCocok(n) {
+    if (!n) return;
+    if (!$('vHome').hidden) beranda(); else if (!$('vLaporan').hidden) halamanLaporan();
+  }
+  window.addEventListener('online', function () { sinkronHapusan(true).then(segarkanSetelahCocok); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') sinkronHapusan().then(segarkanSetelahCocok); });
 
   /* ---------- beranda ---------- */
   function semuaDoc() { return DB.all('docs').then(function (d) { return (d || []).sort(function (a, b) { return (b.lokasi.updated_at || 0) - (a.lokasi.updated_at || 0); }); }); }
@@ -359,7 +391,6 @@
         .then(function () { if (!S.doc && !$('vHome').hidden) beranda(); });
       // harga satuan atau isian RAB berubah di server: hitung ulang biaya
       Promise.all([segarkanRabLatar(), sinkronHapusan()]).then(function (x) {
-        if (x[1]) toast(x[1] + ' lokasi sudah dihapus di server dan dibuang dari perangkat ini.');
         if ((x[0] || x[1]) && !S.doc && !$('vHome').hidden) beranda();
       });
     });
