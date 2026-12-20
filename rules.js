@@ -46,7 +46,8 @@ var Rules = (function () {
   /* ---------- topologi ---------- */
   function indeks(data) {
     var tiang = {}, adj = {};
-    (data.tiang || []).forEach(function (t) { if (!t.dihapus) { tiang[t.id] = t; adj[t.id] = []; } });
+    // tiang eksisting yang dibongkar (diganti tiang sisip) tidak ikut topologi; sambungannya sudah dipindah ke tiang pengganti
+    (data.tiang || []).forEach(function (t) { if (!t.dihapus && !t.dibongkar) { tiang[t.id] = t; adj[t.id] = []; } });
     (data.gawang || []).forEach(function (g) {
       if (g.dihapus || !tiang[g.dari] || !tiang[g.ke]) return;
       adj[g.dari].push({ g: g, lain: tiang[g.ke] });
@@ -163,14 +164,28 @@ var Rules = (function () {
 
   function saran(t, idx, opsi) {
     opsi = opsi || {};
+    // tiang eksisting: hanya gawang baru yang menentukan pekerjaan di tiang itu (gawang eksisting yang lewat bukan pekerjaan)
+    if (t.status_aset === 'EKSISTING') {
+      var adjB = {}; adjB[t.id] = (idx.adj[t.id] || []).filter(function (x) { return x.g.status_aset !== 'EKSISTING'; });
+      idx = { tiang: idx.tiang, adj: adjB };
+    }
     var an = analisisTiang(t, idx);
     var besi = t.material === 'BESI';
     var out = [];
-    function add(k, q, why, hal) {
-      for (var i = 0; i < out.length; i++) if (out[i].k === k) { out[i].q += q; return; }
-      out.push({ k: k, q: q, src: 'SARAN', why: why || '', bs: hal || null });
+    /* tiang sisip pengganti: konstruksi dari jaringan eksisting yang lewat dipindah dari tiang lama (pindah: jasa saja);
+       konstruksi untuk jaringan baru (cabang, ujung, trafo, FCO) dihitung lengkap material dan jasa */
+    var ganti = !!t.ganti_id && t.status_aset !== 'EKSISTING';
+    function semuaEks(daftar) { return ganti && daftar.length > 0 && daftar.every(function (x) { return x.g.status_aset === 'EKSISTING'; }); }
+    var adjT = idx.adj[t.id] || [];
+    var eks3 = semuaEks(an.jtm3Daftar || []), eks1 = semuaEks(an.jtm1Daftar || []);
+    function add(k, q, why, hal, pindah) {
+      for (var i = 0; i < out.length; i++) if (out[i].k === k && !!out[i].pindah === !!pindah) { out[i].q += q; return; }
+      var o = { k: k, q: q, src: 'SARAN', why: pindah ? (why || '') + ', dipindah dari tiang eksisting (jasa saja)' : (why || ''), bs: hal || null };
+      if (pindah) o.pindah = true;
+      out.push(o);
     }
     var baru = t.status_aset !== 'EKSISTING';
+    var schoorPindah = 0; // schoor belokan jaringan eksisting yang ikut dipindah
     var trafo = Number(t.trafo_kva) > 0;
     var butuhSchoor = 0, ujung = false, schoorBelok = 0; // schoor belokan diambil yang terbesar antar sirkuit (UB tidak dihitung dobel)
     /* paket trafo PRK/buku: G107 sudah memuat FCO; G312-A dan G313 sudah memuat 3 FCO dan 3 LA; semua paket G sudah memuat 3 CCO */
@@ -209,14 +224,14 @@ var Rules = (function () {
       } else {
         k3 = kodeJTM3(j3.sudut, v3);
         if (t.fco) k3 = [v3 === 'N' ? 'CC8-AN' : 'CC8' + (v3 === "'" ? "'" : ''), 'tarikan diputus untuk FCO', v3 === 'N' ? 54 : 52];
-        add(pre(k3[0], besi), 1, 'JTM 3 fasa, sudut ' + j3.sudut + '° (' + k3[1] + ')', k3[2]);
-        schoorBelok = Math.max(schoorBelok, schoorSudut(j3.sudut));
-        if (j3.d >= 3) { add(pre(u3[0], besi), j3.d - 2, 'percabangan JTM 3 fasa', u3[1]); butuhSchoor += j3.d - 2; }
+        add(pre(k3[0], besi), 1, 'JTM 3 fasa, sudut ' + j3.sudut + '° (' + k3[1] + ')', k3[2], eks3 && !t.fco);
+        if (eks3) schoorPindah = Math.max(schoorPindah, schoorSudut(j3.sudut)); else schoorBelok = Math.max(schoorBelok, schoorSudut(j3.sudut));
+        if (j3.d >= 3) { add(pre(u3[0], besi), j3.d - 2, 'percabangan JTM 3 fasa', u3[1], eks3); if (eks3) schoorPindah += j3.d - 2; else butuhSchoor += j3.d - 2; }
       }
       if (j3.d >= 2 && n1 > 0) {
         var kc3 = kodeCabang1(k3 && k3[0], v3 === "'");
-        add(pre(kc3, besi), n1, 'percabangan 1 fasa dari JTM 3 fasa (SM29-2, ' + kc3.replace("'", '') + ' dipasang bersama ' + (k3 ? k3[0] : '-') + ')', 23);
-        butuhSchoor += n1;
+        add(pre(kc3, besi), n1, 'percabangan 1 fasa dari JTM 3 fasa (SM29-2, ' + kc3.replace("'", '') + ' dipasang bersama ' + (k3 ? k3[0] : '-') + ')', 23, eks1);
+        if (eks1) schoorPindah += n1; else butuhSchoor += n1;
       }
       if (t.fco) pasangFCO(3);
     } else if (an.jtm) {
@@ -234,8 +249,9 @@ var Rules = (function () {
       } else {
         var kk = kodeJTM(j.sudut, varian);
         if (t.fco) kk = [varian === 'N' ? 'CA6-N' : 'CA6' + varian, 'tarikan diputus untuk FCO', varian === 'N' ? 25 : 24];
-        add(pre(kk[0], besi), 1, 'sudut ' + j.sudut + '° (' + kk[1] + ')', kk[2]);
-        schoorBelok = Math.max(schoorBelok, schoorSudut(j.sudut));
+        var lewat1 = ganti && semuaEks(pasanganLurus(t, an.jtm1Daftar || []));
+        add(pre(kk[0], besi), 1, 'sudut ' + j.sudut + '° (' + kk[1] + ')', kk[2], lewat1 && !t.fco);
+        if (lewat1) schoorPindah = Math.max(schoorPindah, schoorSudut(j.sudut)); else schoorBelok = Math.max(schoorBelok, schoorSudut(j.sudut));
         if (j.d >= 3) {
           var kc1 = kodeCabang1(kk[0], varian === "'");
           add(pre(kc1, besi), j.d - 2, 'percabangan JTM 1 fasa (' + kc1.replace("'", '') + ' dipasang bersama ' + kk[0] + ')', kc1.indexOf('CA5-1') === 0 ? 22 : 23);
@@ -265,10 +281,11 @@ var Rules = (function () {
         add(pre('CJ6-T', besi), 1, 'ujung JTR LVTC', 100); add('MJ6-T', 1, 'pelindung ujung kabel LVTC', 104);
         butuhSchoor++; ujung = true;
       } else {
-        if (r.sudut <= 5) add(pre('CJ5-T', besi), 1, 'JTR lurus ' + r.sudut + '° (0 sampai 5°)', 99);
-        else if (r.sudut <= 60) add(pre('CJ7-T', besi), 1, 'JTR belok ' + r.sudut + '° (5 sampai 60°)', 101);
-        else add(pre('CJ6-T', besi), 2, 'JTR belok ' + r.sudut + '°: 2 x J6-T dead end (buku standar tidak punya kode LVTC di atas 60°)', 100);
-        schoorBelok = Math.max(schoorBelok, schoorSudut(r.sudut));
+        var lewatR = ganti && semuaEks(pasanganLurus(t, adjT.filter(function (x) { return JENIS[x.g.jenis] && JENIS[x.g.jenis].jtr; })));
+        if (r.sudut <= 5) add(pre('CJ5-T', besi), 1, 'JTR lurus ' + r.sudut + '° (0 sampai 5°)', 99, lewatR);
+        else if (r.sudut <= 60) add(pre('CJ7-T', besi), 1, 'JTR belok ' + r.sudut + '° (5 sampai 60°)', 101, lewatR);
+        else add(pre('CJ6-T', besi), 2, 'JTR belok ' + r.sudut + '°: 2 x J6-T dead end (buku standar tidak punya kode LVTC di atas 60°)', 100, lewatR);
+        if (lewatR) schoorPindah = Math.max(schoorPindah, schoorSudut(r.sudut)); else schoorBelok = Math.max(schoorBelok, schoorSudut(r.sudut));
         if (r.d >= 3) { add(pre('CJ6-T', besi), r.d - 2, 'percabangan JTR (dead end J6-T)', 100); butuhSchoor += r.d - 2; }
       }
     }
@@ -283,17 +300,38 @@ var Rules = (function () {
       add('F1-2', schoor, 'anchor schoor', 115);
       add(pre('CM2-12A', besi), schoor, 'grounding schoor ke tiang');
     }
+    if (ganti && schoorPindah > 0 && t.schoor !== 'tidak') {
+      var sp = Math.min(schoorPindah, 2);
+      add(besi ? 'SE1-2' : 'CE1-2', sp, 'schoor jaringan eksisting', 107, true);
+      add('F1-2', sp, 'anchor schoor jaringan eksisting', 115, true);
+      add(pre('CM2-12A', besi), sp, 'grounding schoor jaringan eksisting', null, true);
+    }
+    if (ganti) add('BT-' + (t.bongkar_tinggi || '11') + 'M', 1, 'bongkar tiang eksisting yang diganti (upah bongkar tiang beton ' + (t.bongkar_tinggi || '11') + 'M)');
     return out.filter(function (x) { return x.q > 0 || x.src === 'INFO'; });
   }
 
+  /* dua ruas paling lurus di satu tiang (jalur yang lewat), dipakai untuk menilai apakah jalur itu jaringan eksisting */
+  function pasanganLurus(p, daftar) {
+    if (daftar.length < 2) return daftar.slice();
+    var best = 999, pas = [daftar[0], daftar[1]];
+    for (var i = 0; i < daftar.length; i++) for (var j = i + 1; j < daftar.length; j++) {
+      var s = sudutBelok(p, daftar[i].lain, daftar[j].lain);
+      if (s < best) { best = s; pas = [daftar[i], daftar[j]]; }
+    }
+    return pas;
+  }
+  /* kunci item konstruksi: kode yang sama bisa muncul sebagai konstruksi baru dan sebagai konstruksi pindahan */
+  function kunciKons(x) { return x.k + (x.pindah ? '@P' : ''); }
+  function adalahBongkarTiang(k) { return /^BT-\d+M$/.test(String(k)); }
   /* gabungkan saran dengan pilihan surveyor: kons_off = saran yang ditolak, manual tetap */
   function gabung(t, idx, opsi) {
     var off = t.kons_off || [];
     var manual = (t.kons || []).filter(function (x) { return x.src === 'MANUAL'; });
-    var s = saran(t, idx, opsi).filter(function (x) { return x.src !== 'INFO' && off.indexOf(x.k) < 0; });
-    var mk = manual.map(function (x) { return x.k; });
-    s = s.filter(function (x) { return mk.indexOf(x.k) < 0; });
-    return seragamkanSchoor(s.concat(manual), t);
+    var s = saran(t, idx, opsi).filter(function (x) { return x.src !== 'INFO' && off.indexOf(kunciKons(x)) < 0; });
+    var mk = manual.map(kunciKons);
+    s = s.filter(function (x) { return mk.indexOf(kunciKons(x)) < 0; });
+    var semua = s.concat(manual), pindah = semua.filter(function (x) { return x.pindah; });
+    return seragamkanSchoor(semua.filter(function (x) { return !x.pindah; }), t).concat(pindah);
   }
   /* satu paket schoor = guy (CE1-2/SE1-2) + anchor F1-2 + grounding CM2-12A/SM2-12A: jumlah ketiganya selalu sama */
   var RE_GUY = /^(CE|SE)\d/, RE_ANCHOR = /^F1-2$/, RE_GND = /^(CM|SM)2-12A$/;
@@ -337,12 +375,13 @@ var Rules = (function () {
       (t.kons || []).forEach(function (it) {
         var kode = String(it.k).trim(), key = kode;
         if (SPLIT.indexOf(kode.replace(/^S/, 'C')) >= 0 && g !== '-') key = kode + ' (' + g + ')';
+        if (it.pindah) key = kode + ' (pindah)';
         tot[key] = (tot[key] || 0) + (Number(it.q) || 0);
       });
     });
     var isTiang = function (k) { return /^[CS]\d+-\d+/.test(k); };
     var isJTR = function (k) { return /^(CJ|SJ|MJ)/.test(k) || /\(JTR\)$/.test(k); };
-    var base = function (k) { return k.replace(/ \((JTM|JTR)\)$/, ''); };
+    var base = function (k) { return k.replace(/ \((JTM|JTR|pindah)\)$/, ''); };
     var keys = Object.keys(tot).filter(function (k) { return tot[k] > 0; });
     var sortU = function (a, b) {
       var ua = urut[base(a)], ub = urut[base(b)];
@@ -352,10 +391,12 @@ var Rules = (function () {
     var tiang = keys.filter(isTiang).sort(function (a, b) { return parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10) || a.localeCompare(b); });
     var jtm = keys.filter(function (k) { return !isTiang(k) && !isJTR(k); }).sort(sortU);
     var jtr = keys.filter(function (k) { return !isTiang(k) && isJTR(k); }).sort(sortU);
+    var bongkar = keys.filter(adalahBongkarTiang); jtm = jtm.filter(function (k) { return !adalahBongkarTiang(k); });
     var list = tiang.map(function (k) { return { n: tlabel[k] || k.replace('-', '.') + ' daN+E', s: 'Btg', q: tot[k], k: k }; })
-      .concat(jtm.concat(jtr).map(function (k) { return { n: k, s: 'Unit', q: tot[k], k: k }; }));
+      .concat(jtm.concat(jtr).map(function (k) { return { n: k, s: 'Unit', q: tot[k], k: k }; }))
+      .concat(bongkar.map(function (k) { return { n: 'Bongkar tiang ' + k.slice(3), s: 'Btg', q: tot[k], k: k }; }));
     var kiri = list.slice(0, baris), kanan = list.slice(baris);
-    var tidakDikenal = keys.filter(function (k) { return !isTiang(k) && urut[base(k)] === undefined; });
+    var tidakDikenal = keys.filter(function (k) { return !isTiang(k) && !adalahBongkarTiang(k) && urut[base(k)] === undefined; });
     return { daftar: list, kiri: kiri, kanan: kanan, tidakDikenal: tidakDikenal };
   }
 
@@ -442,7 +483,9 @@ var Rules = (function () {
       if (Number(t.trafo_kva) > 0 && !an.jtm) out.push({ lv: 'err', id: id, msg: nama + ': trafo tidak terhubung ke JTM' });
       if (Number(t.trafo_kva) > 0 && !ks.some(function (k) { return /M2-11M/.test(k); }))
         out.push({ lv: 'err', id: id, msg: nama + ': trafo tanpa grounding CM2-11M' });
-      ks.forEach(function (k) { if (!dikenal[k]) out.push({ lv: 'err', id: id, msg: nama + ': kode ' + k + ' tidak ada di master' }); });
+      ks.forEach(function (k) { if (!dikenal[k] && !adalahBongkarTiang(k)) out.push({ lv: 'err', id: id, msg: nama + ': kode ' + k + ' tidak ada di master' }); });
+      if (t.ganti_id && !(data.tiang || []).some(function (x) { return x.id === t.ganti_id && x.dibongkar && !x.dihapus; }))
+        out.push({ lv: 'warn', id: id, msg: nama + ': tiang eksisting yang diganti tidak ditemukan' });
     });
     // sambungan rumah (Standar Konstruksi Jateng & DIY, MA 24-2): SLP twisted maks 30 m per bentang,
     // tiang ke rumah terakhir maks 150 m, 1 tiang maks 5 SLP x 5 pelanggan seri
@@ -482,10 +525,11 @@ var Rules = (function () {
     var rk = rekap(data, master, 9999), kt = keterangan(data, master);
     var grup = { Tiang: [0, 0, 0], Konstruksi: [0, 0, 0], Penghantar: [0, 0, 0] }, tanpaHarga = [];
     rk.daftar.forEach(function (it) {
-      var b = it.k.replace(/ \((JTM|JTR)\)$/, ''), h = harga[b];
+      if (adalahBongkarTiang(it.k)) return;
+      var pindah = / \(pindah\)$/.test(it.k), b = it.k.replace(/ \((JTM|JTR|pindah)\)$/, ''), h = harga[b];
       if (!h) { tanpaHarga.push(b); return; }
       var gname = /^[CS]\d+-\d+/.test(b) ? 'Tiang' : 'Konstruksi';
-      for (var i = 0; i < 3; i++) grup[gname][i] += h[i] * it.q;
+      for (var i = pindah ? 2 : 0; i < 3; i++) grup[gname][i] += h[i] * it.q; // pindahan: jasa saja
     });
     var P = master.penghantar || {}, up = P.upah_kms || {};
     var mA = (P['AAAC 70 mm2'] || {}).mat || 0, mN = (P['NFA2X-T 2x70+N.70mm2'] || {}).mat || 0;
@@ -617,7 +661,7 @@ var Rules = (function () {
       .forEach(function (k) { r[k] = l[k] === undefined || l[k] === null ? '' : l[k]; });
     r.up3 = String(r.up3 || '').trim().toUpperCase();
     r.provinsi = r.provinsi || 'Jawa Tengah';
-    var aktif = (data.tiang || []).filter(function (t) { return !t.dihapus; });
+    var aktif = (data.tiang || []).filter(function (t) { return !t.dihapus && !t.dibongkar; });
     var awal = aktif.slice().sort(function (a, b) { return String(a.no).localeCompare(String(b.no), 'id', { numeric: true }); })[0];
     r.lat = awal ? Math.round(awal.lat * 1e6) / 1e6 : ''; r.lon = awal ? Math.round(awal.lon * 1e6) / 1e6 : '';
     r.jtm_kms = Math.round(kt.jarakJTM) / 1000; r.jtr_kms = Math.round(kt.jarakJTR) / 1000;
@@ -632,7 +676,9 @@ var Rules = (function () {
       var t = idx.tiang[id], g = analisisTiang(t, idx).grup;
       (t.kons || []).forEach(function (it) {
         var kode = String(it.k).trim(), q = Number(it.q) || 0, mt = kode.match(/^[CS](\d+-\d+)/);
+        if (adalahBongkarTiang(kode)) return;
         var sg = /^(G\d|M8)/.test(kode) ? 'GARDU' : ((/^(CJ|SJ|MJ)/.test(kode) || g === 'JTR') ? 'JTR' : 'JTM');
+        if (it.pindah) { var ep = info[kode]; if (ep && ep.h) seg[sg][2] += ep.h[2] * q; return; } // pindahan: jasa saja, tanpa material
         if (mt) {
           r[PETA_T[mt[1]] || 't_lain'] += q;
           var hT = hargaT['C' + mt[1]] || [0, 0, 0];
@@ -755,7 +801,7 @@ var Rules = (function () {
   }
 
   return {
-    JENIS: JENIS, KONDUKTOR: KONDUKTOR, paketSchoor: paketSchoor, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
+    JENIS: JENIS, KONDUKTOR: KONDUKTOR, paketSchoor: paketSchoor, kunciKons: kunciKons, adalahBongkarTiang: adalahBongkarTiang, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
     indeks: indeks, analisisTiang: analisisTiang, saran: saran, gabung: gabung, perbaruiSemua: perbaruiSemua,
     rekap: rekap, keterangan: keterangan, validasi: validasi, rab: rab, geojson: geojson,
     gabungData: gabungData, tandaTangan: tandaTangan, waktu: waktu,

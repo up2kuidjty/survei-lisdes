@@ -16,6 +16,9 @@
   // kode aplikasi yang namanya berbeda di template rekap
   var ALIAS = { 'CM2-12A': 'CM2-12.A', 'SM2-12A': 'SM2-12.A', 'SA6-N': 'SA-N', 'CJ6-X': 'CJ6X', 'SJ6-X': 'SJ6X' };
 
+  // baris "Upah Bongkar" di template (blok PEMBONGKARAN KONSTRUKSI); konstruksi JTM tidak punya baris upah bongkar
+  var UPAH_BONGKAR = { 'CJ5-T': 'Upah Bongkar Konst. JTR J5-T', 'CJ6-T': 'Upah Bongkar Konst. JTR J6-T', 'CJ7-T': 'Upah Bongkar Konst. JTR J7-T',
+    'MJ6-T': 'Upah Bongkar Konst. JTR MJ6-T', 'CE1-2': 'Upah Bongkar Acc.Jar E1-2', 'F1-2': 'Upah Bongkar Acc.Jar F1-2' };
   function infoTiang(t, idx) {
     siap();
     var adj = (idx.adj[t.id] || []).map(function (x) { return x.g.jenis; });
@@ -66,17 +69,26 @@
   function petaRekap(doc) {
     siap();
     var idx = R.indeks(doc), item = {}, kodeTanpaHarga = [];
-    function tambah(tp, kode, q) {
-      var kunci = tp.lembar + '|' + tp.seksi + '|' + tp.nama;
-      if (!item[kunci]) item[kunci] = { lembar: tp.lembar, seksi: tp.seksi, nama: tp.nama, kode: kode, q: 0, tambahan: !!tp.tambahan, kva: tp.kva };
+    function tambah(tp, kode, q, pindah) {
+      var kunci = tp.lembar + '|' + tp.seksi + '|' + tp.nama + (pindah ? '|P' : '');
+      if (!item[kunci]) item[kunci] = { lembar: tp.lembar, seksi: tp.seksi, nama: tp.nama, kode: kode, q: 0, tambahan: !!tp.tambahan, kva: tp.kva, pindah: !!pindah };
       item[kunci].q += q;
     }
     Object.keys(idx.tiang).forEach(function (id) {
-      var t = idx.tiang[id], ti = infoTiang(t, idx);
+      var t = idx.tiang[id], ti = infoTiang(t, idx), lemT = (ti.jtm3 || ti.jtr3) ? '3F' : '1F';
       (t.kons || []).forEach(function (x) {
         var q = Number(x.q) || 0; if (!q || !x.k) return;
         if (x.k === 'CCO 70/70') { tambah({ lembar: ti.jtm3 ? '3F' : '1F', seksi: 'PENGHANTAR', nama: 'Compresion Conector G type 70 mm² / 70 mm²' }, x.k, q); return; }
-        tambah(tempat(x.k, x.why, ti, t), x.k, q);
+        var bt = /^BT-(\d+)M$/.exec(x.k);
+        if (bt) { // bongkar tiang eksisting yang diganti tiang sisip
+          var tg = Number(bt[1]) <= 7 ? '7M-100' : (Number(bt[1]) <= 9 ? '9M-200' : '11M-200');
+          tambah({ lembar: lemT, seksi: 'BONGKAR', nama: 'Upah Bongkar Tiang Beton ' + tg + ' daN+E' }, x.k, q); return;
+        }
+        tambah(tempat(x.k, x.why, ti, t), x.k, q, x.pindah);
+        if (x.pindah) { // pindahan: upah bongkar dari tiang lama bila template punya barisnya
+          var nb = UPAH_BONGKAR[x.k.replace(/^S/, 'C')];
+          if (nb) tambah({ lembar: lemT, seksi: 'BONGKAR', nama: nb }, x.k, q);
+        }
       });
     });
     // penghantar baru (gawang eksisting tidak dihitung), km

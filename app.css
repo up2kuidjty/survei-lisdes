@@ -636,3 +636,11 @@ body.mode-arsip .pilih-tahun{background:#fff4e0;color:#8a4b00}
 .saring input.saring-tgl{flex:0 0 auto;width:auto}
 .periode-lap{margin:-8px 0 10px;color:var(--t7,#2c5aa0);font-weight:600}
 .periode-lap:empty{display:none}
+/* tiang sisip pengganti */
+.tiang-ikon.bongkar{opacity:.85;position:relative}
+.tiang-ikon.bongkar::before,.tiang-ikon.bongkar::after{content:"";position:absolute;left:50%;top:50%;width:22px;height:3px;margin:-1.5px 0 0 -11px;background:#e4002b;border-radius:2px;transform:rotate(45deg)}
+.tiang-ikon.bongkar::after{transform:rotate(-45deg)}
+.sisip-info{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:#fff6e5;border:1px solid #f2d394;margin:8px 0}
+.kons-item.pindah b{color:#111}
+.lencana-pindah{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#eceff3;color:#33414c;font-size:11px;font-style:normal;font-weight:600}
+.geser-bongkar{box-shadow:6px 6px 0 -4px rgba(91,107,120,.6)}

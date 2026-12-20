@@ -231,11 +231,13 @@ var Lembar = (function () {
       if (b && !a) hantu[gw.dari] = idx.tiang[gw.dari];
     });
     var hs = Object.keys(hantu).map(function (k) { return hantu[k]; });
+    // tiang eksisting yang dibongkar (diganti tiang sisip): digambar hitam bertanda silang merah di lembar tiang penggantinya
+    var bongkar = (doc.tiang || []).filter(function (tb) { return tb.dibongkar && !tb.dihapus && isFinite(tb.lat) && (!hal.ids || hal.ids[tb.diganti_oleh]); });
     var rumah = (doc.rumah || []).filter(function (rm) { return !rm.dihapus && (!hal.rumahDi || hal.rumahDi[rm.id]); });
 
     // proyeksi: mula-mula pakai seluruh bingkai, panel foto mencari sudut yang kosong
     var pad = { x: 78, y: 70 }, fa = hal.fotoAwal, PH = 214, PW = PANEL_FOTO.w;
-    var titikP = ts.concat(hs, rumah), pr = proyeksiTerbaik(titikP, PETA, pad, hal.orientasi), sudutFoto = null;
+    var titikP = ts.concat(hs, rumah, bongkar), pr = proyeksiTerbaik(titikP, PETA, pad, hal.orientasi), sudutFoto = null;
     function bebas(pr, bx) {
       return !titikP.some(function (x) { var p = pr.f(x); return p.x > bx.x - 24 && p.x < bx.x + bx.w + 24 && p.y > bx.y - 24 && p.y < bx.y + bx.h + 24; });
     }
@@ -255,7 +257,19 @@ var Lembar = (function () {
       else if (lt && lt.gagal) out += t(PETA.x + PETA.w / 2, PETA.y + PETA.h - 8, 'Peta dasar tidak tersedia: ' + lt.gagal, { size: 10, italic: true, anchor: 'middle', fill: '#b3261e' });
     }
     var P = {};
-    ts.concat(hs).forEach(function (tg) { P[tg.id] = pr.f(tg); });
+    ts.concat(hs, bongkar).forEach(function (tg) { P[tg.id] = pr.f(tg); });
+    // tiang lama biasanya hanya 1-3 m dari tiang sisipnya: simbolnya digeser ke sisi luar jaringan supaya keduanya terbaca
+    var labelBongkar = [];
+    bongkar.forEach(function (tb) {
+      var q = P[tb.diganti_oleh], p = P[tb.id]; if (!q) return;
+      var adj = idx.adj[tb.diganti_oleh] || [], sx = 0, sy = 0;
+      adj.forEach(function (x) { var r2 = P[x.lain.id]; if (!r2) return; var d = Math.hypot(r2.x - q.x, r2.y - q.y) || 1; sx += (r2.x - q.x) / d; sy += (r2.y - q.y) / d; });
+      // menyerong 55° dari arah luar: tidak menimpa nomor tiang sisip maupun panah schoor-nya
+      var a = (Math.hypot(sx, sy) > 0.2 ? Math.atan2(-sy, -sx) : Math.atan2(p.y - q.y, p.x - q.x)) + 55 * Math.PI / 180;
+      if (Math.hypot(p.x - q.x, p.y - q.y) < 26) P[tb.id] = p = { x: q.x + Math.cos(a) * 28, y: q.y + Math.sin(a) * 28 };
+      var tx = p.x + Math.cos(a) * 16, ty = p.y + Math.sin(a) * 16 + 4, w = (tb.no.length + 10) * 6.2;
+      labelBongkar.push({ tb: tb, x: tx, y: ty, anchor: Math.cos(a) > 0.3 ? 'start' : (Math.cos(a) < -0.3 ? 'end' : 'middle'), w: w });
+    });
     var hambat = [];
     var sUtara = sudutFoto === 'KI' ? 'KA' : 'KI', bU = kotakSudut(sUtara, 60, 70);
     var sSkala = sudutFoto === 'BKA' ? 'BKI' : 'BKA', bS = kotakSudut(sSkala, 230, 50);
@@ -298,8 +312,8 @@ var Lembar = (function () {
       adj.forEach(function (x) { var q = P[x.lain.id]; if (!q) return; var d = Math.hypot(q.x - p.x, q.y - p.y) || 1; sx += (q.x - p.x) / d; sy += (q.y - p.y) / d; });
       // jumlah simbol schoor = jumlah set schoor di volume konstruksi (saran aturan atau tambahan manual surveyor)
       // satu set schoor = guy (CE/SE) + anchor (F1-2); bila volume hasil edit tidak sama, gambar mengikuti yang terbanyak
-      function jml(re) { return (tg.kons || []).reduce(function (n, k) { return n + (re.test(k.k) ? (Number(k.q) || 0) : 0); }, 0); }
-      var nSch = Math.max(jml(/^(CE|SE)\d/), jml(/^F1-/));
+      function jml(re, pindah) { return (tg.kons || []).reduce(function (n, k) { return n + (re.test(k.k) && !!k.pindah === !!pindah ? (Number(k.q) || 0) : 0); }, 0); }
+      var nSchBaru = Math.max(jml(/^(CE|SE)\d/), jml(/^F1-/)), nSch = nSchBaru + Math.max(jml(/^(CE|SE)\d/, true), jml(/^F1-/, true)); // schoor pindahan digambar hitam
       var arahK = adj.map(function (x) { var q = P[x.lain.id]; if (!q) return null; var d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return { x: (q.x - p.x) / d, y: (q.y - p.y) / d }; }).filter(Boolean);
       if (nSch > 0 && arahK.length) {
         var wS = tg.status_aset === 'EKSISTING' ? '#111' : MERAH;
@@ -317,14 +331,18 @@ var Lembar = (function () {
           for (var jS = 0; jS < nSch; jS++) { var aS = aB + (jS - (nSch - 1) / 2) * sebar; dirs.push({ x: Math.cos(aS), y: Math.sin(aS) }); }
         }
         arahSch[tg.id] = dirs;
-        dirs.forEach(function (dv) {
-          g += panahSchoor(p, dv.x, dv.y, wS);
+        dirs.forEach(function (dv, iD) {
+          g += panahSchoor(p, dv.x, dv.y, iD < nSchBaru ? wS : '#111');
           // area panah menjadi penghalang: kotak konstruksi tidak boleh menutupinya
           var L = Math.hypot(dv.x, dv.y) || 1, ux = dv.x / L, uy = dv.y / L;
           for (var tS = 10; tS <= 26; tS += 8) label.push({ x: p.x + ux * tS - 5, y: p.y + uy * tS - 5, w: 10, h: 10, schoor: true });
           ruas.push({ a: { x: p.x + ux * 7, y: p.y + uy * 7 }, b: { x: p.x + ux * 28, y: p.y + uy * 28 }, bantu: true });
         });
       }
+    });
+    labelBongkar.forEach(function (lb) { // label tiang dibongkar jadi penghalang kotak konstruksi
+      var x0 = lb.anchor === 'start' ? lb.x : (lb.anchor === 'end' ? lb.x - lb.w : lb.x - lb.w / 2);
+      label.push({ x: x0 - 2, y: lb.y - 11, w: lb.w + 4, h: 15 });
     });
     rumah.forEach(function (rm) { // rumah tangga: kotak oranye berbingkai kuning
       var q = pr.f(rm);
@@ -348,6 +366,12 @@ var Lembar = (function () {
         if (adj) { var q = P[adj.lain.id], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1; g += simbolABSW(p.x + dx / L * 22, p.y + dy / L * 22, dx / L, dy / L, tg.status_aset === 'EKSISTING' ? '#111' : MERAH); }
       }
     });
+    bongkar.forEach(function (tb) { // tiang eksisting dibongkar: lingkaran hitam + silang merah
+      var p = P[tb.id], d = 8, q = P[tb.diganti_oleh];
+      if (q) g += l(p.x, p.y, q.x, q.y, { stroke: '#5b6b78', sw: 0.9, dash: '2 2' });
+      g += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="5.5" fill="#fff" stroke="#111" stroke-width="2.2"/>' +
+        l(p.x - d, p.y - d, p.x + d, p.y + d, { stroke: MERAH, sw: 2.2 }) + l(p.x - d, p.y + d, p.x + d, p.y - d, { stroke: MERAH, sw: 2.2 });
+    });
     hs.forEach(function (tg) { // tiang di lembar lain
       var p = P[tg.id];
       g += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="5.5" fill="#fff" stroke="#9aa7b2" stroke-width="2" stroke-dasharray="3 2"/>';
@@ -356,7 +380,7 @@ var Lembar = (function () {
 
     // kotak konstruksi: tidak boleh saling menimpa atau menutup tiang. Bila tidak muat, huruf kotak dikecilkan bertahap;
     // bila tetap tidak muat, tabrak > 0 dan rencanaHalaman menambah lembar.
-    var titik = ts.concat(hs).map(function (x) { return P[x.id]; }), kotak = '', tabrak = 0;
+    var titik = ts.concat(hs, bongkar).map(function (x) { return P[x.id]; }), kotak = '', tabrak = 0;
     hambat.forEach(function (h) { h.hambat = true; });
     var urut = ts.slice().sort(function (a, b) { return (b.kons || []).length - (a.kons || []).length; });
     function arahLuar(tg) {
@@ -367,7 +391,9 @@ var Lembar = (function () {
     function pasangKotak(sk) {
       var fK = fKons * sk, bK = fK * 1.2, terpakai = label.concat(hambat), penunjuk = '', isi = '', nTabrak = 0;
       urut.forEach(function (tg) {
-        var baris = (tg.kons || []).map(function (k) { return k.q + ' ' + k.k; });
+        // konstruksi pindahan dari tiang eksisting ditulis hitam; bongkar tiang tidak ditulis (ditandai silang di tiang lamanya)
+        var item = (tg.kons || []).filter(function (k) { return !/^BT-\d+M$/.test(k.k); });
+        var baris = item.map(function (k) { return k.q + ' ' + k.k; });
         if (!baris.length) return;
         var p = P[tg.id];
         var lebar = Math.max.apply(null, baris.map(function (s) { return s.length; })) * fK * 0.6 + 12, tinggi = baris.length * bK + 8;
@@ -377,7 +403,7 @@ var Lembar = (function () {
         var tp = titikTepi(bx, p);
         penunjuk += l(p.x, p.y, tp.x, tp.y, { stroke: '#6b7b86', sw: 0.8 });
         isi += '<g data-kotak="1" data-tiang="' + esc(tg.no) + '">' + r(bx.x.toFixed(1), bx.y.toFixed(1), lebar.toFixed(1), tinggi.toFixed(1), { fill: '#fff', stroke: '#13202b', sw: 1 });
-        baris.forEach(function (s, i) { isi += t(bx.x + 6, bx.y + 4 + bK * 0.82 + i * bK, s, { size: +fK.toFixed(1), fill: MERAH }); });
+        baris.forEach(function (s, i) { isi += t(bx.x + 6, bx.y + 4 + bK * 0.82 + i * bK, s, { size: +fK.toFixed(1), fill: item[i].pindah ? '#111' : MERAH }); });
         isi += '</g>';
       });
       return { svg: penunjuk + isi, tabrak: nTabrak }; // semua garis penunjuk di bawah kotak
@@ -388,6 +414,7 @@ var Lembar = (function () {
     // nomor tiang tepat di atas simbol, dan penanda sambungan ke lembar lain
     var nomor = '';
     ts.forEach(function (tg) { var p = P[tg.id]; nomor += t(p.x, p.y - 9, tg.no, { size: +fNo.toFixed(1), bold: true, anchor: 'middle', fill: '#2c4b5a' }); });
+    labelBongkar.forEach(function (lb) { nomor += t(lb.x, lb.y, lb.tb.no + ' (bongkar)', { size: +(fNo * 0.85).toFixed(1), bold: true, anchor: lb.anchor, fill: '#5b6b78' }); });
     hs.forEach(function (tg) {
       var p = P[tg.id], ke = hal.halKe ? hal.halKe[tg.id] : '';
       nomor += t(p.x, p.y - 9, tg.no, { size: +fNo.toFixed(1), bold: true, anchor: 'middle', fill: '#7d8b96' }) +
@@ -441,7 +468,7 @@ var Lembar = (function () {
   }
 
   /* ---------- panel kanan ---------- */
-  function legenda(y) {
+  function legenda(y, adaBongkar) {
     var x = KANAN.x, w = KANAN.w, out = '', h = 13.6;
     out += r(x, y, w, 14, { fill: '#dce6f1', stroke: '#13202b', sw: 0.4 }) + t(x + 4, y + 10.5, 'Keterangan Gambar :', { size: 10, bold: true });
     y += 14;
@@ -451,6 +478,7 @@ var Lembar = (function () {
     y += h;
     var item = ['Tiang Beton', 'Tiang Besi', 'JTM 3 Fasa', 'JTM 1 Fasa', 'JTR 1 Fasa Only / UB', 'JTR 3 Fasa Only / UB', 'Trafo 1 Fasa', 'Trafo 3 Fasa',
       'Fuse Cut Out', 'ABSW', 'Vang Net', 'Schoor', 'Rumah calon pelanggan'];
+    if (adaBongkar) item.push('Tiang dibongkar (diganti tiang sisip)');
     item.forEach(function (nm, i) {
       out += r(x, y, w, h, { stroke: '#13202b', sw: 0.4 });
       out += t(x + cNo / 2, y + 10, i + 1, { size: 9, anchor: 'middle' }) + t(x + cNo + cNama / 2, y + 10, nm, { size: 9, anchor: 'middle' });
@@ -466,6 +494,7 @@ var Lembar = (function () {
         if (i === 10) out += l(cx - 33, cy, cx + 33, cy, { stroke: BIRU_VANG, sw: 2 });
         if (i === 11) out += panahSchoorMiring(cx - 14, cy + 3.5, cx + 14, cy - 3.5, wa);
         if (i === 12) out += '<rect x="' + (cx - 5) + '" y="' + (cy - 5) + '" width="10" height="10" fill="' + (eks ? '#9aa7b2' : '#f7941d') + '" stroke="#ffd400" stroke-width="1.6"/>';
+        if (i === 13 && eks) out += '<circle cx="' + cx + '" cy="' + cy + '" r="4.2" fill="#fff" stroke="#111" stroke-width="1.6"/>' + l(cx - 6, cy - 6, cx + 6, cy + 6, { stroke: MERAH, sw: 1.6 }) + l(cx - 6, cy + 6, cx + 6, cy - 6, { stroke: MERAH, sw: 1.6 });
       });
       y += h;
     });
@@ -698,7 +727,7 @@ var Lembar = (function () {
       var y = 10;
       out += r(KANAN.x, y, KANAN.w, 20, { fill: '#2c5aa0', stroke: '#2c5aa0' }) + t(KANAN.x + KANAN.w / 2, y + 15, 'PT. PLN (PERSERO) UP2K PROVINSI JATENG', { size: 11.5, bold: true, anchor: 'middle', fill: '#fff' });
       y += 24;
-      var a = legenda(y); out += a.svg; y = a.y + 6;
+      var a = legenda(y, (doc.tiang || []).some(function (tb) { return tb.dibongkar && !tb.dihapus; })); out += a.svg; y = a.y + 6;
       var b = bongkarPasang(y, rk, baris); out += b.svg; y = b.y + 6;
       var c = keterangan(y, kt); out += c.svg; y = c.y + 4;
       var d = blokJudul(Math.max(y, BAWAH.y - 6 - TINGGI_JUDUL), lok, judul); out += d.svg; // blok judul menempel di atas pita bawah

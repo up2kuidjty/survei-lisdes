@@ -115,6 +115,7 @@
     var at = ' r="' + ref + '"' + (s ? ' s="' + s + '"' : '');
     if (v === null || v === undefined || v === '') return '<c' + at + '/>';
     if (typeof v === 'number' && isFinite(v)) return '<c' + at + '><v>' + v + '</v></c>';
+    if (v && typeof v === 'object' && v.f) return '<c' + at + '><f>' + x(v.f) + '</f></c>'; // rumus (dihitung ulang Excel saat dibuka)
     return '<c' + at + ' t="inlineStr"><is><t xml:space="preserve">' + x(v) + '</t></is></c>';
   }
   /* Tulis banyak sel sekaligus. nilai: {ref: v}. Sel yang sudah ada diganti (gaya s dipertahankan). */
@@ -199,15 +200,36 @@
 
   /* ================= isian dari data survei ================= */
   /* doc: dokumen lokasi aplikasi; idn: isian menu RAB. Hasil: { isian:{'1F':{baris:q},'3F':{...}}, item, km, tanpaBaris:[] } */
+  /* baris rekap "Upah Bongkar ..." (blok PEMBONGKARAN): nama -> {1F: baris, 3F: baris}, dibaca dari rumus RAB 'R1:x+R3:y' */
+  var _bongkar = null;
+  function barisBongkar() {
+    if (_bongkar) return _bongkar;
+    _bongkar = {};
+    M.rab.baris.forEach(function (b) { var m = /^R1:(\d+)\+R3:(\d+)$/.exec(b[3]); if (m && /^Upah Bongkar/i.test(b[2])) _bongkar[kunci(b[2])] = { '1F': +m[1], '3F': +m[2] }; });
+    return _bongkar;
+  }
+  /* isian.P = volume konstruksi pindahan (tiang sisip pengganti): hanya baris "Upah Pasang" di blok konstruksinya yang dihitung */
+  function isianTotal(isian) {
+    var t = { '1F': Object.assign({}, isian['1F']), '3F': Object.assign({}, isian['3F']) }, p = isian.P || {};
+    ['1F', '3F'].forEach(function (l) { Object.keys(p[l] || {}).forEach(function (r) { t[l][r] = bulat((t[l][r] || 0) + p[l][r]); }); });
+    return t;
+  }
+  function adaPindah(isian) { var p = isian && isian.P; return !!p && ['1F', '3F'].some(function (l) { return Object.keys(p[l] || {}).length > 0; }); }
   function siapkanIsian(doc, idn) {
     siap();
     idn = idn || {};
-    var pr = P.petaRekap(doc), isian = { '1F': {}, '3F': {} }, tanpaBaris = [];
+    var pr = P.petaRekap(doc), isian = { '1F': {}, '3F': {}, P: { '1F': {}, '3F': {} } }, tanpaBaris = [];
     pr.item.forEach(function (it) {
+      if (it.seksi === 'BONGKAR') {
+        var bb = barisBongkar()[kunci(it.nama)];
+        if (!bb) { tanpaBaris.push(it); return; }
+        isian[it.lembar][bb[it.lembar]] = bulat((isian[it.lembar][bb[it.lembar]] || 0) + it.q);
+        return;
+      }
       var lok = M.peta[it.lembar + '|' + it.seksi + '|' + it.nama];
       if (!lok) { tanpaBaris.push(it); return; }
-      var lem = lok[0] === LEMBAR['3F'] ? '3F' : '1F', r = lok[1];
-      isian[lem][r] = bulat((isian[lem][r] || 0) + it.q);
+      var lem = lok[0] === LEMBAR['3F'] ? '3F' : '1F', r = lok[1], tuju = it.pindah ? isian.P[lem] : isian[lem];
+      tuju[r] = bulat((tuju[r] || 0) + it.q);
     });
     var rit = Number(idn.transport_rit);
     if (rit > 0) isian['1F'][M.transport['1F']] = rit;
@@ -239,18 +261,24 @@
   function hitung(isian, harga) {
     siap();
     harga = harga || susunHarga(null);
-    var R = M.rab, rumus = {}, memo = {};
+    var R = M.rab, rumus = {}, memo = {}, memo2 = {}, tot = adaPindah(isian) ? isianTotal(isian) : isian;
     R.baris.forEach(function (b) { rumus[b[0]] = b; });
     function F(r) {
       if (r in memo) return memo[r];
       var b = rumus[r]; memo[r] = 0;
       return (memo[r] = b ? nilaiRumus(b[3], isian, F) : 0);
     }
+    function F2(r) { // volume termasuk konstruksi pindahan
+      if (tot === isian) return F(r);
+      if (r in memo2) return memo2[r];
+      var b = rumus[r]; memo2[r] = 0;
+      return (memo2[r] = b ? nilaiRumus(b[3], tot, F2) : 0);
+    }
     var h = { mdu: 0, hdw: 0, jasa: 0 }, rinci = [], tanpa = {}, kepala = '';
     var seg = { JTM: { mdu: 0, hdw: 0, jasa: 0 }, JTR: { mdu: 0, hdw: 0, jasa: 0 }, GARDU: { mdu: 0, hdw: 0, jasa: 0 } };
     function segOf(r) { for (var i = 0; i < R.segmen.length; i++) { var s = R.segmen[i]; if (r >= s[1] && r <= s[2]) return seg[s[0]]; } return null; }
     R.baris.forEach(function (b) {
-      var vol = F(b[0]);
+      var vol = (b[1] !== '+' && /^Upah Pasang/i.test(b[2])) ? F2(b[0]) : F(b[0]);
       if (b[1] === '+') kepala = b[2];
       var o = harga.peta[kunci(b[2])];
       if (!vol) return;
@@ -303,18 +331,22 @@
     };
     ubah[L['DETAIL USULAN']] = function (s) { return tulisSel(s, nilaiDu); };
     // --- REKAP KONSTRUKSI: kolom INPUT DATA; baris tambahan kosong disembunyikan ---
+    var pin = isian.P || {}, tot = adaPindah(isian) ? isianTotal(isian) : isian;
     ['1F', '3F'].forEach(function (lem) {
-      var o = {}, isi = isian[lem] || {};
+      var o = {}, isi = isian[lem] || {}, ip = pin[lem] || {}, it = tot[lem] || {};
       Object.keys(isi).forEach(function (r) { if (isi[r]) o['E' + r] = isi[r]; });
+      // kolom H: volume konstruksi pindahan dari tiang eksisting (dihitung jasa pasangnya saja di lembar RAB)
+      if (Object.keys(ip).length) { o.H5 = 'PINDAH (JASA SAJA)'; Object.keys(ip).forEach(function (r) { if (ip[r]) o['H' + r] = ip[r]; }); }
       ubah[L[LEMBAR[lem]]] = function (s) {
         s = tulisSel(s, o);
-        (M.rekap[lem].tambahan || []).forEach(function (r) { if (!isi[r]) s = sembunyikan(s, r, r); });
+        (M.rekap[lem].tambahan || []).forEach(function (r) { if (!it[r]) s = sembunyikan(s, r, r); });
         return s;
       };
     });
-    // --- RAB: sembunyikan blok tambahan bervolume nol ---
-    var F = hitungVolumeBlok(isian);
+    // --- RAB: sembunyikan blok tambahan bervolume nol; baris Upah Pasang ikut menghitung kolom PINDAH ---
+    var F = hitungVolumeBlok(tot), rumusUpah = rumusUpahPindah(pin);
     ubah[L['RAB']] = function (s) {
+      if (Object.keys(rumusUpah).length) s = tulisSel(s, rumusUpah);
       M.rab.blokTambahan.slice().reverse().forEach(function (b) { if (!F(b[0])) s = sembunyikan(s, b[0], b[1]); });
       return s;
     };
@@ -331,6 +363,27 @@
     })).then(tulisZip);
   }
   function bulat3(v) { v = Math.round(v * 1000) / 1000; return v || null; }
+  /* rumus baru kolom F (volume) untuk baris "Upah Pasang" di blok konstruksi yang punya volume pindahan:
+     F{upah} = (F{kepala} + 'REKAP ...'!H{baris}) * koefisien */
+  function rumusUpahPindah(pin) {
+    var o = {}, kepala = null, ref = null;
+    if (!pin) return o;
+    M.rab.baris.forEach(function (b) {
+      if (b[1] === '+') {
+        kepala = b[0]; ref = null;
+        var m = /^R([13]):(\d+)$/.exec(b[3]);
+        if (m && pin[m[1] + 'F'] && pin[m[1] + 'F'][m[2]]) ref = "'" + LEMBAR[m[1] + 'F'] + "'!H" + m[2];
+        return;
+      }
+      if (!ref || !/^Upah Pasang/i.test(b[2])) return;
+      var k = /^F:(\d+)\*([0-9.]+)$/.exec(b[3]) || /^([0-9.]+)\*F:(\d+)$/.exec(b[3]);
+      if (!k) return;
+      var hdr = /^F:/.test(b[3]) ? k[1] : k[2], ko = /^F:/.test(b[3]) ? k[2] : k[1];
+      if (+hdr !== kepala) return;
+      o['F' + b[0]] = { f: '(F' + hdr + '+' + ref + ')*' + ko };
+    });
+    return o;
+  }
   function hitungVolumeBlok(isian) {
     var rumus = {}, memo = {};
     M.rab.baris.forEach(function (b) { rumus[b[0]] = b; });
@@ -462,7 +515,7 @@
   /* Blok tambahan (komposisi Standar PRK, kuning di RAB) yang terpakai: [{nama, vol}] */
   function blokTambahanTerpakai(isian) {
     siap();
-    var F = hitungVolumeBlok(isian), nama = {};
+    var F = hitungVolumeBlok(adaPindah(isian) ? isianTotal(isian) : isian), nama = {};
     M.rab.baris.forEach(function (b) { nama[b[0]] = b[2]; });
     return M.rab.blokTambahan.filter(function (b) { return F(b[0]) > 0; }).map(function (b) { return { nama: nama[b[0]], vol: F(b[0]) }; });
   }

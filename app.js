@@ -1322,7 +1322,48 @@
       if (g.dari === t.id || g.ke === t.id) { var a = cariTiang(g.dari), b = cariTiang(g.ke); if (a && b) g.panjang_gps = Math.round(Rules.jarak(a, b) * 10) / 10; }
     });
   }
-  function tiangAktif() { return S.doc.tiang.filter(function (t) { return !t.dihapus; }); }
+  function tiangAktif() { return S.doc.tiang.filter(function (t) { return !t.dihapus && !t.dibongkar; }); }
+  function tiangBongkar() { return S.doc.tiang.filter(function (t) { return !t.dihapus && t.dibongkar; }); }
+  /* ---------- tiang sisip pengganti ----------
+     Tiang eksisting diganti tiang baru di sebelahnya: gawang eksisting dipindah ke tiang baru (konstruksinya dihitung jasa
+     pasang saja), tiang lama ditandai dibongkar (upah bongkar), lalu jaringan baru disambung dari tiang sisip. */
+  function gantiTiang(lama) {
+    if (!bolehUbah()) { toast('Lokasi sudah dikunci.'); return; }
+    var c = cuplik(), now = Date.now();
+    // 1 m ke timur laut dari tiang lama; posisi tepat bisa diseret atau pakai "Pindah ke GPS saya"
+    var lat = lama.lat + 0.7 / 110574, lon = lama.lon + 0.7 / (111320 * Math.cos(lama.lat * Math.PI / 180));
+    var n = { id: uid('TG'), lokasi_id: S.doc.lokasi.id, no: nomorBerikut(), lat: lat, lon: lon, akurasi: lama.akurasi || null, sumber_koordinat: 'SISIP',
+      status_aset: 'BARU', material: S.doc.lokasi.material_default || 'BETON', kode_tiang: '', trafo_kva: 0, trafo_kons: '', fco: false, schoor: 'auto',
+      catatan: 'Tiang sisip pengganti ' + lama.no, foto: [], kons: [], kons_off: [], posisi: 'CABANG', ganti_id: lama.id,
+      bongkar_tinggi: lama.material === 'BESI' ? '9' : '11', created_at: now, updated_at: now };
+    S.doc.tiang.push(n);
+    lama.dibongkar = true; lama.diganti_oleh = n.id; lama.updated_at = now; catatKoreksi(lama, 'dibongkar, diganti ' + n.no);
+    var nG = 0;
+    S.doc.gawang.forEach(function (g) {
+      if (g.dihapus || (g.dari !== lama.id && g.ke !== lama.id)) return;
+      if (g.dari === lama.id) g.dari = n.id; else g.ke = n.id;
+      g.pindah_dari = lama.id; g.updated_at = now; nG++;
+      var a = cariTiang(g.dari), b = cariTiang(g.ke); if (a && b) g.panjang_gps = Math.round(Rules.jarak(a, b) * 10) / 10;
+    });
+    S.induk = n.id;
+    return simpan(S.doc).then(function () {
+      gambar(); tutupSheet();
+      toast(lama.no + ' diganti tiang sisip ' + n.no + ' (' + nG + ' gawang dipindah, konstruksi eksisting dihitung jasa). Tiang berikutnya menyambung dari ' + n.no + '.',
+        { label: 'Urungkan', fn: function () { urungkan(c, 'Penggantian ' + lama.no + ' dibatalkan.'); } });
+    });
+  }
+  function batalGanti(n) {
+    var lama = cariTiang(n.ganti_id), now = Date.now();
+    S.doc.gawang.forEach(function (g) {
+      if (g.dihapus || g.pindah_dari !== n.ganti_id) return;
+      if (g.dari === n.id) g.dari = n.ganti_id; else if (g.ke === n.id) g.ke = n.ganti_id;
+      delete g.pindah_dari; g.updated_at = now;
+      var a = cariTiang(g.dari), b = cariTiang(g.ke); if (a && b) g.panjang_gps = Math.round(Rules.jarak(a, b) * 10) / 10;
+    });
+    if (lama) { lama.dibongkar = false; lama.diganti_oleh = ''; lama.updated_at = now; catatKoreksi(lama, 'batal dibongkar'); }
+    n.ganti_id = ''; n.updated_at = now;
+    n.kons = (n.kons || []).filter(function (x) { return !x.pindah; });
+  }
   /* cuplikan tiang + gawang sebelum perubahan, supaya geser atau hapus yang keliru bisa diurungkan */
   function cuplik() { return JSON.stringify({ tiang: S.doc.tiang, gawang: S.doc.gawang, induk: S.induk }); }
   function urungkan(c, pesan) {
@@ -1343,6 +1384,18 @@
     return { gawang: gw, pusat: pusat, sambung: sambung };
   }
   function hapusTiang(t) {
+    if (t.ganti_id) { // tiang sisip: kembalikan sambungan ke tiang eksisting lalu hapus
+      var c0 = cuplik(), lm = cariTiang(t.ganti_id);
+      return tanya('Hapus tiang sisip ' + t.no + '? Sambungan dikembalikan ke ' + (lm ? lm.no : 'tiang eksisting') + ' dan tiang itu batal dibongkar. Gawang baru dari ' + t.no + ' ikut dihapus.', 'Hapus').then(function (v) {
+        if (!v) return false;
+        batalGanti(t);
+        var now = Date.now();
+        t.dihapus = true; t.updated_at = now; catatKoreksi(t, 'tiang sisip dihapus');
+        S.doc.gawang.forEach(function (g) { if (!g.dihapus && (g.dari === t.id || g.ke === t.id)) { g.dihapus = true; g.updated_at = now; } });
+        if (S.induk === t.id) S.induk = lm ? lm.id : null;
+        return simpan(S.doc).then(function () { gambar(); toast(t.no + ' dihapus, ' + (lm ? lm.no : 'tiang eksisting') + ' kembali tersambung.', { label: 'Urungkan', fn: function () { urungkan(c0, t.no + ' dikembalikan.'); } }); return true; });
+      });
+    }
     var r = rencanaHapus(t), c = cuplik();
     var teks = 'Hapus ' + t.no + '?' + (r.sambung.length ? ' ' + r.sambung.map(function (x) { return x.dari.no + '-' + x.ke.no; }).join(', ') + ' akan disambung langsung agar jaringan tidak terputus.' : '');
     return tanya(teks, 'Hapus').then(function (v) {
@@ -1409,6 +1462,13 @@
         .setLatLng([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2]).setContent(String(Rules.panjangPakai(g))).addTo(S.lapis);
     });
     var titik = [];
+    tiangBongkar().forEach(function (t) { // tiang eksisting yang dibongkar: abu-abu bersilang, ketuk untuk info atau batal
+      var n = cariTiang(t.diganti_oleh);
+      if (n) L.polyline([[t.lat, t.lon], [n.lat, n.lon]], { color: '#5b6b78', weight: 1.5, dashArray: '3 3', interactive: false }).addTo(S.lapis);
+      // tiang lama hanya 1-2 m dari tiang sisip: simbolnya digeser 16 px ke kiri atas (garis tipis ke titik aslinya) supaya bisa diketuk
+      L.marker([t.lat, t.lon], { icon: L.divIcon({ className: '', html: '<div class="tiang-ikon eks bongkar geser-bongkar"></div>', iconSize: [22, 22], iconAnchor: [27, 27] }), title: t.no + ' (dibongkar)', zIndexOffset: 200 })
+        .addTo(S.lapis).on('click', function (e) { L.DomEvent.stopPropagation(e); bukaTiang(t); });
+    });
     tiangAktif().forEach(function (t) {
       titik.push([t.lat, t.lon]);
       var cls = 'tiang-ikon' + (t.status_aset === 'EKSISTING' ? ' eks' : '') + (t.id === S.induk ? ' induk' : '') + (Number(t.trafo_kva) > 0 ? ' trafo' : '');
@@ -1673,7 +1733,7 @@
 
   function nomorBerikut() {
     var n = 0;
-    tiangAktif().forEach(function (t) { var m = String(t.no || '').match(/(\d+)/); if (m) n = Math.max(n, +m[1]); });
+    S.doc.tiang.filter(function (t) { return !t.dihapus; }).forEach(function (t) { var m = String(t.no || '').match(/(\d+)/); if (m) n = Math.max(n, +m[1]); });
     return 'T' + String(n + 1).padStart(2, '0');
   }
   function terdekat(lat, lon, kecuali) {
@@ -1729,7 +1789,39 @@
   function bukaTiang(t) {
     var idx = Rules.indeks(S.doc), an = Rules.analisisTiang(t, idx), dis = !bolehUbah();
     var f = el('div', { class: 'form' });
-    f.appendChild(el('h2', { text: 'Tiang ' + t.no }));
+    if (t.dibongkar) { // tiang eksisting yang sudah diganti tiang sisip
+      var pengganti = cariTiang(t.diganti_oleh);
+      f.appendChild(el('h2', { text: 'Tiang ' + t.no + ' (dibongkar)' }));
+      f.appendChild(el('div', { class: 'kons-info', text: 'Tiang eksisting ini diganti tiang sisip ' + (pengganti ? pengganti.no : '-') + '. Gawang eksisting sudah dipindah ke ' + (pengganti ? pengganti.no : 'tiang baru') + ', konstruksinya dihitung jasa pasang saja, dan tiang ini masuk upah bongkar tiang.' }));
+      f.appendChild(el('div', { class: 'aksi' }, [
+        pengganti ? el('button', { class: 'btn', type: 'button', text: 'Buka tiang sisip ' + pengganti.no, onclick: function () { bukaTiang(pengganti); } }) : null,
+        dis || !pengganti ? null : el('button', { class: 'btn sek', type: 'button', text: 'Batalkan penggantian', onclick: function () {
+          var c = cuplik(); batalGanti(pengganti);
+          simpan(S.doc).then(function () { gambar(); tutupSheet(); toast('Penggantian dibatalkan. ' + t.no + ' kembali tersambung; ' + pengganti.no + ' tetap ada sebagai tiang baru tanpa sambungan eksisting.', { label: 'Urungkan', fn: function () { urungkan(c, 'Penggantian dikembalikan.'); } }); });
+        } }),
+        el('button', { class: 'btn sek', type: 'button', text: 'Tutup', onclick: tutupSheet })
+      ]));
+      bukaSheet(f); return;
+    }
+    f.appendChild(el('h2', { text: 'Tiang ' + t.no + (t.ganti_id ? ' (tiang sisip)' : '') }));
+    if (t.ganti_id) {
+      var lamaT = cariTiang(t.ganti_id);
+      var tinggiB = opsi(el('select', { disabled: dis, onchange: function () { ubah('bongkar_tinggi', this.value, true); } }), t.bongkar_tinggi || '11', [['11', 'Tiang beton 11 m (11M-200)'], ['9', 'Tiang beton 9 m (9M-200)'], ['7', 'Tiang beton 7 m (7M-100)']]);
+      f.appendChild(el('div', { class: 'sisip-info' }, [
+        el('b', { text: 'Tiang sisip pengganti ' + (lamaT ? lamaT.no : '') }),
+        el('span', { class: 'kecil', text: 'Konstruksi jaringan eksisting yang dipindah ke tiang ini ditulis hitam di gambar dan dihitung jasa pasang saja. Konstruksi jaringan baru dihitung material dan jasa.' }),
+        el('label', {}, ['Tiang lama yang dibongkar', tinggiB]),
+        dis ? null : el('button', { class: 'btn sek', type: 'button', text: 'Batalkan penggantian', onclick: function () {
+          var c = cuplik(); batalGanti(t);
+          simpan(S.doc).then(function () { gambar(); bukaTiang(t); toast('Penggantian dibatalkan.', { label: 'Urungkan', fn: function () { urungkan(c, 'Penggantian dikembalikan.'); } }); });
+        } })
+      ]));
+    }
+    if (t.status_aset === 'EKSISTING' && !dis && an.derajat > 0)
+      f.appendChild(el('div', { class: 'sisip-info' }, [
+        el('span', { class: 'kecil', text: 'Tiang eksisting ini akan dibongkar dan diganti tiang baru? Gawang eksisting dipindah ke tiang baru (jasa), tiang ini masuk upah bongkar, lalu jaringan baru bisa disambung dari tiang baru.' }),
+        el('button', { class: 'btn', type: 'button', text: 'Ganti dengan tiang sisip baru', onclick: function () { gantiTiang(t); } })
+      ]));
     if (kunci() && bolehKoreksi()) f.appendChild(el('div', { class: 'koreksi', text: 'Survei sudah dikunci. Anda mengedit sebagai ' + (Sync.sesi() || {}).peran + ': setiap perubahan dicatat sebagai koreksi gambar.' }));
     if (t.koreksi) f.appendChild(el('div', { class: 'kecil', text: 'Koreksi terakhir: ' + t.koreksi.apa + ' oleh ' + t.koreksi.oleh + ', ' + new Date(t.koreksi.at).toLocaleString('id-ID') }));
     var info = [an.grup !== '-' ? 'Grup ' + an.grup : 'Belum terhubung', t._peran ? 'peran ' + t._peran.toLowerCase() : null,
@@ -1812,17 +1904,18 @@
     var saranSemua = Rules.saran(t, idx, { netral: S.doc.lokasi.netral });
     var tampil = (t.kons || []).slice();
     // saran yang ditolak ditampilkan (bisa dicentang lagi), kecuali kodenya sudah diganti versi manual
-    (t.kons_off || []).forEach(function (k) { if (tampil.some(function (x) { return x.k === k; })) return; var s = saranSemua.filter(function (x) { return x.k === k; })[0]; if (s) tampil.push(Object.assign({}, s, { off: true })); });
+    (t.kons_off || []).forEach(function (k) { if (tampil.some(function (x) { return Rules.kunciKons(x) === k; })) return; var s = saranSemua.filter(function (x) { return Rules.kunciKons(x) === k; })[0]; if (s) tampil.push(Object.assign({}, s, { off: true })); });
     if (!tampil.length) kons.appendChild(el('div', { class: 'kons-item' }, [el('span'), el('span', { class: 'kecil', text: 'Hubungkan tiang dengan gawang agar muncul saran.' }), el('span')]));
     saranSemua.filter(function (x) { return x.src === 'INFO'; }).forEach(function (x) { kons.appendChild(el('div', { class: 'kons-info', text: x.why })); });
     // paket schoor: CE1-2/SE1-2 + F1-2 + CM2-12A/SM2-12A selalu berjumlah sama
     function namaPaket() { var besi = t.material === 'BESI'; return (besi ? 'SE1-2' : 'CE1-2') + ', F1-2, dan ' + (besi ? 'SM2-12A' : 'CM2-12A'); }
-    function jmlSchoor() { return Math.max.apply(null, [0].concat((t.kons || []).filter(function (x) { return /^(CE|SE)\d/.test(x.k); }).map(function (x) { return Number(x.q) || 0; }))); }
+    function jmlSchoor() { return Math.max.apply(null, [0].concat((t.kons || []).filter(function (x) { return /^(CE|SE)\d/.test(x.k) && !x.pindah; }).map(function (x) { return Number(x.q) || 0; }))); }
+    function paketBaru(x) { return Rules.paketSchoor(x.k) && !x.pindah; } // schoor pindahan diatur per baris, bukan sebagai paket baru
     function aturPaketSchoor(n) {
       var besi = t.material === 'BESI', guyAda = (t.kons || []).filter(function (x) { return /^(CE|SE)\d/.test(x.k); })[0];
       var kode = [guyAda ? guyAda.k : (besi ? 'SE1-2' : 'CE1-2'), 'F1-2', besi ? 'SM2-12A' : 'CM2-12A'];
-      var saranK = saranSemua.filter(function (x) { return Rules.paketSchoor(x.k); }).map(function (x) { return x.k; });
-      t.kons = (t.kons || []).filter(function (x) { return !Rules.paketSchoor(x.k); });
+      var saranK = saranSemua.filter(paketBaru).map(function (x) { return x.k; });
+      t.kons = (t.kons || []).filter(function (x) { return !paketBaru(x); });
       t.kons_off = (t.kons_off || []).filter(function (k) { return !Rules.paketSchoor(k); }).concat(saranK);
       if (n > 0) kode.forEach(function (k, i) { t.kons.push({ k: k, q: n, src: 'MANUAL', why: ['paket schoor (guy)', 'paket schoor (anchor)', 'paket schoor (grounding schoor)'][i] + ', diubah manual' }); });
     }
@@ -1833,32 +1926,36 @@
       var cb = el('input', { type: 'checkbox', disabled: dis, 'aria-label': 'Pakai ' + it.k });
       cb.checked = !it.off;
       cb.addEventListener('change', function () {
-        if (Rules.paketSchoor(it.k)) {
+        if (paketBaru(it)) {
           var nCb = cb.checked ? Math.max(1, Number(it.q) || 1) : 0;
           if (!konfirmasiPaket(nCb)) { cb.checked = !cb.checked; return; }
-          if (nCb) { t.kons_off = (t.kons_off || []).filter(function (k) { return !Rules.paketSchoor(k); }); t.kons = (t.kons || []).filter(function (x) { return !(x.src === 'MANUAL' && Rules.paketSchoor(x.k)); }); }
+          if (nCb) { t.kons_off = (t.kons_off || []).filter(function (k) { return !Rules.paketSchoor(k); }); t.kons = (t.kons || []).filter(function (x) { return !(x.src === 'MANUAL' && paketBaru(x)); }); }
           else aturPaketSchoor(0);
           ubah('updated_at', Date.now(), true); return;
         }
-        if (it.src === 'MANUAL') { t.kons = t.kons.filter(function (x) { return !(x.src === 'MANUAL' && x.k === it.k); }); }
-        else { t.kons_off = t.kons_off || []; if (cb.checked) t.kons_off = t.kons_off.filter(function (k) { return k !== it.k; }); else t.kons_off.push(it.k); }
+        var kk = Rules.kunciKons(it);
+        if (it.src === 'MANUAL') { t.kons = t.kons.filter(function (x) { return !(x.src === 'MANUAL' && Rules.kunciKons(x) === kk); }); }
+        else { t.kons_off = t.kons_off || []; if (cb.checked) t.kons_off = t.kons_off.filter(function (k) { return k !== kk; }); else t.kons_off.push(kk); }
         ubah('updated_at', Date.now(), true);
       });
       var q = el('input', { type: 'number', min: 0, step: 1, value: it.q, disabled: dis || it.off, 'aria-label': 'Jumlah ' + it.k });
       q.addEventListener('change', function () {
         var v = Math.max(0, Number(q.value) || 0);
-        if (Rules.paketSchoor(it.k)) {
+        if (paketBaru(it)) {
           if (!konfirmasiPaket(v)) { q.value = it.q; return; }
           aturPaketSchoor(v); ubah('updated_at', Date.now(), true); return;
         }
-        t.kons = t.kons.filter(function (x) { return x.k !== it.k; });
-        if (it.src !== 'MANUAL') { t.kons_off = (t.kons_off || []).concat([it.k]); }
-        if (v > 0) t.kons.push({ k: it.k, q: v, src: 'MANUAL', why: 'diubah manual' });
+        var kq = Rules.kunciKons(it);
+        t.kons = t.kons.filter(function (x) { return Rules.kunciKons(x) !== kq; });
+        if (it.src !== 'MANUAL') { t.kons_off = (t.kons_off || []).concat([kq]); }
+        if (v > 0) { var mq = { k: it.k, q: v, src: 'MANUAL', why: 'diubah manual' }; if (it.pindah) mq.pindah = true; t.kons.push(mq); }
         ubah('updated_at', Date.now(), true);
       });
       var hal = it.bs || bukuSaku(it.k);
-      kons.appendChild(el('div', { class: 'kons-item' + (it.off ? ' off' : '') }, [cb,
-        el('span', {}, [el('b', { text: it.k }), el('span', { class: 'why', text: (it.src === 'MANUAL' ? 'manual' : it.why) + (hal ? ' · Buku saku hal. ' + hal : '') })]), q]));
+      var judulK = /^BT-\d+M$/.test(it.k) ? 'Bongkar tiang ' + it.k.slice(3) : it.k;
+      kons.appendChild(el('div', { class: 'kons-item' + (it.off ? ' off' : '') + (it.pindah ? ' pindah' : '') }, [cb,
+        el('span', {}, [el('b', { text: judulK }), it.pindah ? el('i', { class: 'lencana-pindah', text: 'pindah · jasa saja' }) : null,
+          el('span', { class: 'why', text: (it.src === 'MANUAL' ? 'manual' + (it.pindah ? ', dipindah dari tiang eksisting' : '') : it.why) + (hal ? ' · Buku saku hal. ' + hal : '') })]), q]));
     });
     f.appendChild(kons);
     if (!dis) {
@@ -1875,11 +1972,15 @@
           if (!konfirmasiPaket(nBaru)) return;
           aturPaketSchoor(nBaru); inp.value = ''; ubah('updated_at', Date.now(), true); return;
         }
-        t.kons = (t.kons || []).filter(function (x) { return x.k !== asli; }).concat([{ k: asli, q: 1, src: 'MANUAL', why: 'ditambah manual' }]);
+        var sbgPindah = !!(cekPindah && cekPindah.checked), baruK = { k: asli, q: 1, src: 'MANUAL', why: 'ditambah manual' };
+        if (sbgPindah) baruK.pindah = true;
+        t.kons = (t.kons || []).filter(function (x) { return Rules.kunciKons(x) !== Rules.kunciKons(baruK); }).concat([baruK]);
         ubah('updated_at', Date.now(), true);
       } });
+      var cekPindah = t.ganti_id ? el('input', { type: 'checkbox', 'aria-label': 'Konstruksi eksisting yang dipindah' }) : null;
       f.appendChild(dl);
       f.appendChild(el('div', { class: 'baris2' }, [inp, tambah]));
+      if (cekPindah) f.appendChild(el('label', { class: 'cek' }, [cekPindah, ' Kode yang ditambah adalah konstruksi eksisting yang dipindah (jasa saja)']));
     }
 
     f.appendChild(el('h3', { text: 'Posisi' }));
