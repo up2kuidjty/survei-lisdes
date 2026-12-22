@@ -371,8 +371,10 @@
     M.rab.baris.forEach(function (b) {
       if (b[1] === '+') {
         kepala = b[0]; ref = null;
-        var m = /^R([13]):(\d+)$/.exec(b[3]);
-        if (m && pin[m[1] + 'F'] && pin[m[1] + 'F'][m[2]]) ref = "'" + LEMBAR[m[1] + 'F'] + "'!H" + m[2];
+        // kepala blok bisa merujuk satu atau dua lembar rekap, misal R1:140+R3:138
+        var acu = [], re = /R([13]):(\d+)/g, m;
+        while ((m = re.exec(String(b[3] || '')))) if (pin[m[1] + 'F'] && pin[m[1] + 'F'][m[2]]) acu.push("'" + LEMBAR[m[1] + 'F'] + "'!H" + m[2]);
+        if (acu.length) ref = acu.join('+');
         return;
       }
       if (!ref || !/^Upah Pasang/i.test(b[2])) return;

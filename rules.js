@@ -89,6 +89,10 @@ var Rules = (function () {
 
   /* ---------- saran konstruksi (Buku Saku Lisdes) ---------- */
   function pre(kode, besi) { return besi ? kode.replace(/^C/, 'S') : kode; }
+  /* keputusan tim (22 Des 2026): semua konstruksi JTR baru memakai kode tiang besi (SJ..), tiangnya tetap beton.
+     Konstruksi JTR eksisting yang dipindah (jasa saja) tetap memakai kode aslinya. */
+  function jtrS(kode) { kode = String(kode); return kode === 'CJ6-X' ? 'SJ6X' : kode.replace(/^CJ/, 'SJ'); }
+  function kodeJtr(kode, besi, pindah) { return pindah ? pre(kode, besi) : jtrS(kode); }
 
   function kodeJTM(sudut, varian) {
     // varian: '' netral di tiang, "'" tanpa netral (UB), 'N' netral di atas
@@ -274,19 +278,19 @@ var Rules = (function () {
     if (an.jtr) {
       var r = an.jtr;
       if (r.d === 1 && !baru) {
-        add(pre('CJ6-T', besi), 1, 'sambungan dari JTR eksisting', 100);
+        add(jtrS('CJ6-T'), 1, 'sambungan dari JTR eksisting', 100);
       } else if (r.d === 1 && trafo) {
-        add(pre('CJ6-T', besi), 1, 'awal JTR dari trafo (dead end)', 100);
+        add(jtrS('CJ6-T'), 1, 'awal JTR dari trafo (dead end)', 100);
       } else if (r.d === 1) {
-        add(pre('CJ6-T', besi), 1, 'ujung JTR LVTC', 100); add('MJ6-T', 1, 'pelindung ujung kabel LVTC', 104);
+        add(jtrS('CJ6-T'), 1, 'ujung JTR LVTC', 100); add('MJ6-T', 1, 'pelindung ujung kabel LVTC', 104);
         butuhSchoor++; ujung = true;
       } else {
         var lewatR = ganti && semuaEks(pasanganLurus(t, adjT.filter(function (x) { return JENIS[x.g.jenis] && JENIS[x.g.jenis].jtr; })));
-        if (r.sudut <= 5) add(pre('CJ5-T', besi), 1, 'JTR lurus ' + r.sudut + '° (0 sampai 5°)', 99, lewatR);
-        else if (r.sudut <= 60) add(pre('CJ7-T', besi), 1, 'JTR belok ' + r.sudut + '° (5 sampai 60°)', 101, lewatR);
-        else add(pre('CJ6-T', besi), 2, 'JTR belok ' + r.sudut + '°: 2 x J6-T dead end (buku standar tidak punya kode LVTC di atas 60°)', 100, lewatR);
+        if (r.sudut <= 5) add(kodeJtr('CJ5-T', besi, lewatR), 1, 'JTR lurus ' + r.sudut + '° (0 sampai 5°)', 99, lewatR);
+        else if (r.sudut <= 60) add(kodeJtr('CJ7-T', besi, lewatR), 1, 'JTR belok ' + r.sudut + '° (5 sampai 60°)', 101, lewatR);
+        else add(kodeJtr('CJ6-T', besi, lewatR), 2, 'JTR belok ' + r.sudut + '°: 2 x J6-T dead end (buku standar tidak punya kode LVTC di atas 60°)', 100, lewatR);
         if (lewatR) schoorPindah = Math.max(schoorPindah, schoorSudut(r.sudut)); else schoorBelok = Math.max(schoorBelok, schoorSudut(r.sudut));
-        if (r.d >= 3) { add(pre('CJ6-T', besi), r.d - 2, 'percabangan JTR (dead end J6-T)', 100); butuhSchoor += r.d - 2; }
+        if (r.d >= 3) { add(jtrS('CJ6-T'), r.d - 2, 'percabangan JTR (dead end J6-T)', 100); butuhSchoor += r.d - 2; }
       }
     }
 
@@ -324,7 +328,21 @@ var Rules = (function () {
   function kunciKons(x) { return x.k + (x.pindah ? '@P' : ''); }
   function adalahBongkarTiang(k) { return /^BT-\d+M$/.test(String(k)); }
   /* gabungkan saran dengan pilihan surveyor: kons_off = saran yang ditolak, manual tetap */
+  /* data lama: kode JTR beton (CJ..) baru diganti kode besi (SJ..); pindahan tidak diubah */
+  function seragamkanJtr(t) {
+    var hasil = [], kunci = {};
+    (t.kons || []).forEach(function (x) {
+      if (!x.pindah && /^CJ/.test(x.k)) x = Object.assign({}, x, { k: jtrS(x.k) });
+      var kk = x.src + '|' + kunciKons(x);
+      if (kunci[kk]) { kunci[kk].q = Math.max(Number(kunci[kk].q) || 0, Number(x.q) || 0); return; }
+      kunci[kk] = x; hasil.push(x);
+    });
+    t.kons = hasil;
+    if (t.kons_off) t.kons_off = t.kons_off.map(function (k) { return /^CJ[^@]*$/.test(k) ? jtrS(k) : k; })
+      .filter(function (k, i, a) { return a.indexOf(k) === i; });
+  }
   function gabung(t, idx, opsi) {
+    seragamkanJtr(t);
     var off = t.kons_off || [];
     var manual = (t.kons || []).filter(function (x) { return x.src === 'MANUAL'; });
     var s = saran(t, idx, opsi).filter(function (x) { return x.src !== 'INFO' && off.indexOf(kunciKons(x)) < 0; });
@@ -801,7 +819,7 @@ var Rules = (function () {
   }
 
   return {
-    JENIS: JENIS, KONDUKTOR: KONDUKTOR, paketSchoor: paketSchoor, kunciKons: kunciKons, adalahBongkarTiang: adalahBongkarTiang, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
+    JENIS: JENIS, KONDUKTOR: KONDUKTOR, paketSchoor: paketSchoor, kunciKons: kunciKons, jtrS: jtrS, adalahBongkarTiang: adalahBongkarTiang, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
     indeks: indeks, analisisTiang: analisisTiang, saran: saran, gabung: gabung, perbaruiSemua: perbaruiSemua,
     rekap: rekap, keterangan: keterangan, validasi: validasi, rab: rab, geojson: geojson,
     gabungData: gabungData, tandaTangan: tandaTangan, waktu: waktu,

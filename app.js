@@ -1226,6 +1226,8 @@
       if (d) return d;
       return Sync.ambilLokasi(id).then(function (s) { return DB.put('docs', id, s).then(function () { return s; }); });
     }).then(function (d) {
+      // hitung ulang di memori saja (tidak disimpan/disinkron) agar lembar tiang sama dengan rekap, mis. kode JTR lama CJ menjadi SJ
+      try { Rules.perbaruiSemua(d, { netral: d.lokasi.netral }); } catch (e) { /* abaikan */ }
       S.doc = d; S.induk = null; bangunJejak(d);
       try { localStorage.setItem('lisdes_lokasi_terakhir', id); } catch (e) { /* abaikan */ }
       tarikServer(id);
@@ -1972,7 +1974,9 @@
           if (!konfirmasiPaket(nBaru)) return;
           aturPaketSchoor(nBaru); inp.value = ''; ubah('updated_at', Date.now(), true); return;
         }
-        var sbgPindah = !!(cekPindah && cekPindah.checked), baruK = { k: asli, q: 1, src: 'MANUAL', why: 'ditambah manual' };
+        var sbgPindah = !!(cekPindah && cekPindah.checked);
+        if (!sbgPindah && /^CJ/.test(asli)) { toast('Konstruksi JTR memakai kode tiang besi: ' + asli + ' menjadi ' + Rules.jtrS(asli)); asli = Rules.jtrS(asli); }
+        var baruK = { k: asli, q: 1, src: 'MANUAL', why: 'ditambah manual' };
         if (sbgPindah) baruK.pindah = true;
         t.kons = (t.kons || []).filter(function (x) { return Rules.kunciKons(x) !== Rules.kunciKons(baruK); }).concat([baruK]);
         ubah('updated_at', Date.now(), true);
