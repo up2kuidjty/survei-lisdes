@@ -150,7 +150,7 @@ var Sync = (function () {
           return DB.get('foto', fid).then(function (f) {
             if (!f) return;
             return blobKeBase64(f.blob).then(function (b64) {
-              return api('unggahFoto', { id: fid, tiang_id: f.tiang_id || '', rumah_id: f.rumah_id || '', lokasi_id: f.lokasi_id, mime: f.blob.type, data: b64, meta: f.meta || {} })
+              return api('unggahFoto', { id: fid, tiang_id: f.tiang_id || '', rumah_id: f.rumah_id || '', jenis: f.jenis || '', lokasi_id: f.lokasi_id, mime: f.blob.type, data: b64, meta: f.meta || {} })
                 .catch(function (e) { if (e && e.code === 'DIHAPUS') return { _dihapus: true }; throw e; });
             }).then(function (r) {
               if (r && r._dihapus) return DB.del('foto', fid);
