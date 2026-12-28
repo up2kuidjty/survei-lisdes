@@ -1975,7 +1975,7 @@
           aturPaketSchoor(nBaru); inp.value = ''; ubah('updated_at', Date.now(), true); return;
         }
         var sbgPindah = !!(cekPindah && cekPindah.checked);
-        if (!sbgPindah && /^CJ/.test(asli)) { toast('Konstruksi JTR memakai kode tiang besi: ' + asli + ' menjadi ' + Rules.jtrS(asli)); asli = Rules.jtrS(asli); }
+        if (!sbgPindah && Rules.jtrLama(asli)) { toast('Konstruksi JTR memakai kode tiang besi: ' + asli + ' menjadi ' + Rules.jtrS(asli)); asli = Rules.jtrS(asli); }
         var baruK = { k: asli, q: 1, src: 'MANUAL', why: 'ditambah manual' };
         if (sbgPindah) baruK.pindah = true;
         t.kons = (t.kons || []).filter(function (x) { return Rules.kunciKons(x) !== Rules.kunciKons(baruK); }).concat([baruK]);
