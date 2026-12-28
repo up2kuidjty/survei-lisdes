@@ -1015,12 +1015,12 @@
       tiang: [], gawang: []
     };
   }
-  /* ---------- usulan lokasi (spreadsheet SEBARAN RENCANA TITIK LOKASI LISDES, lewat server) ---------- */
+  /* ---------- usulan lokasi (spreadsheet REKAP USULAN LISDES 2027 tab TOTAL KMS ≥ 400 M, lewat server; lihat Usulan.gs) ---------- */
   var USULAN = { data: null, sedang: null };
   function muatUsulan(paksa) {
     if (USULAN.sedang) return USULAN.sedang;
     USULAN.sedang = DB.get('meta', 'usulan').then(function (c) {
-      if (c && c.versi !== 2) c = null; // daftar lama (terbaca dari tab dasbor) dibuang
+      if (c && !(c.versi >= 3)) c = null; // daftar dari sumber usulan lama dibuang, diganti rekap usulan 2027
       if (c) USULAN.data = c;
       var basi = !c || Date.now() - (c.disimpan || 0) > 10 * 60 * 1000;
       if (!(paksa || basi) || !bisaKeServer()) return USULAN.data;
@@ -1037,7 +1037,7 @@
     var kata = normCari(q).split(' ').filter(Boolean); if (!kata.length) return [];
     var hasil = [];
     d.baris.forEach(function (b) {
-      var dusun = normCari(b.dusun), lain = normCari([b.desa, b.kecamatan, b.kabupaten, b.up3, b.kode_desa].join(' '));
+      var dusun = normCari(b.dusun), lain = normCari([b.desa, b.kecamatan, b.kabupaten, b.up3, b.ulp, b.kode_desa].join(' '));
       var skor = 0, cocok = kata.every(function (k) {
         if (dusun.indexOf(k) === 0) { skor += 3; return true; }
         if ((' ' + dusun).indexOf(' ' + k) >= 0) { skor += 2; return true; }
@@ -1048,6 +1048,14 @@
       if (cocok) hasil.push({ b: b, skor: skor - (b.lokasi ? 0.5 : 0) });
     });
     return hasil.sort(function (a, c) { return c.skor - a.skor; }).slice(0, n || 8).map(function (x) { return x.b; });
+  }
+  // perkiraan volume dari daftar usulan (bukan hasil survei)
+  function perkiraanUsulan(b) {
+    var x = [];
+    if (Number(b.jtm) > 0) x.push('JTM ' + fmt(Number(b.jtm), 3)); if (Number(b.jtr) > 0) x.push('JTR ' + fmt(Number(b.jtr), 3));
+    var t = x.length ? 'perkiraan ' + x.join(' + ') + ' kms' : '';
+    if (Number(b.gardu) > 0) t += (t ? ', ' : 'perkiraan ') + fmt(Number(b.gardu), 0) + ' gardu';
+    return t;
   }
   function up3Baku(u) { u = String(u || '').toUpperCase().trim(); return Rules.UP3_JATENG.filter(function (x) { return u === x || u.indexOf(x) >= 0; })[0] || u; }
 
@@ -1079,7 +1087,7 @@
         var opsi = el('button', { type: 'button', class: 'opsi-usulan', role: 'option', id: 'usl' + i, onmousedown: function (e) { e.preventDefault(); }, onclick: function () { pakaiUsulan(b); } }, [
           el('b', { text: b.dusun }),
           el('span', { text: [b.desa && 'Ds. ' + b.desa, b.kecamatan && 'Kec. ' + b.kecamatan, b.kabupaten, b.up3 && 'UP3 ' + b.up3].filter(Boolean).join(' · ') }),
-          el('span', { class: 'ket-usulan', text: [b.tahun && 'Roadmap ' + b.tahun, b.klaster, b.prioritas && (/^\d+$/.test(b.prioritas) ? 'Prioritas ' + b.prioritas : b.prioritas), b.status].filter(Boolean).join(' · ') }),
+          el('span', { class: 'ket-usulan', text: [b.tahun && 'Usulan ' + b.tahun, perkiraanUsulan(b), [b.sumber, b.asal].filter(function (x) { return x && x !== '-'; })[0], b.klaster, b.prioritas && (/^\d+$/.test(b.prioritas) ? 'Prioritas ' + b.prioritas : b.prioritas), b.status].filter(Boolean).join(' · ') }),
           b.lokasi ? el('span', { class: 'pil-rab kuning', text: 'Sudah jadi lokasi (program ' + b.lokasi.tahun_program + ')' }) : null]);
         daftarEl.appendChild(opsi);
       });
@@ -1090,10 +1098,12 @@
     function pakaiUsulan(b) {
       pilihan = b;
       inp.dusun.value = b.dusun; inp.desa.value = b.desa; inp.kecamatan.value = b.kecamatan; inp.kabupaten.value = b.kabupaten; inp.up3.value = up3Baku(b.up3);
+      if (b.ulp) inp.ulp.value = String(b.ulp).replace(/^ULP\s+/i, '');
       daftarEl.hidden = true; inp.dusun.setAttribute('aria-expanded', 'false');
       kotakPilih.innerHTML = ''; kotakPilih.hidden = false;
       kotakPilih.appendChild(el('b', { text: 'Dari usulan No. ' + (b.no || '-') }));
-      kotakPilih.appendChild(el('span', { text: ['Kode desa ' + (b.kode_desa || '-'), b.provinsi, b.tahun && 'roadmap ' + b.tahun, b.capel && b.capel + ' calon pelanggan usulan', b.lat !== '' && b.lon !== '' ? 'koordinat desa ' + fmt(b.lat, 5) + ', ' + fmt(b.lon, 5) + ' (pusat peta awal)' : 'tanpa koordinat'].filter(Boolean).join(' · ') }));
+      kotakPilih.appendChild(el('span', { text: ['Kode desa ' + (b.kode_desa || '-'), b.provinsi, b.tahun && 'usulan ' + b.tahun, perkiraanUsulan(b), b.capel && b.capel + ' calon pelanggan usulan', [b.asal, b.sumber].some(function (x) { return x && x !== '-'; }) && 'sumber: ' + [b.asal, b.sumber].filter(function (x) { return x && x !== '-'; }).join(' / '), b.lat !== '' && b.lon !== '' ? 'koordinat desa ' + fmt(b.lat, 5) + ', ' + fmt(b.lon, 5) + ' (pusat peta awal)' : 'tanpa koordinat'].filter(Boolean).join(' · ') }));
+      if (b.catatan) kotakPilih.appendChild(el('div', { class: 'peringatan-usulan' }, [el('span', { text: b.catatan + '. Periksa dan lengkapi nama dusun/desa sebelum menyimpan.' })]));
       if (b.lokasi) kotakPilih.appendChild(el('div', { class: 'peringatan-usulan' }, [el('span', { text: 'Usulan ini sudah dibuat menjadi lokasi "' + b.lokasi.nama + '" (program ' + b.lokasi.tahun_program + '). Buat lagi hanya bila memang lokasi berbeda.' }),
         el('button', { type: 'button', class: 'btn sek kecil-btn', text: 'Buka lokasi itu', onclick: function () { tutupSheet(); docLaporan(b.lokasi.id).then(function (dd) { if (dd) bukaLokasi(dd.lokasi.id); else toast('Lokasi itu belum bisa diambil dari server.'); }); } })]));
       kotakPilih.appendChild(el('button', { type: 'button', class: 'tautan-kecil', text: 'Lepas pilihan', onclick: function () { pilihan = null; kotakPilih.hidden = true; } }));
