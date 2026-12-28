@@ -433,35 +433,51 @@ var Rules = (function () {
   /* ---------- Keterangan Tambahan ---------- */
   function rounddown(x) { return Math.floor(x + 1e-9); }
   function r2(x) { return Math.round(x * 100) / 100; }
+  /* Panjang rute penghantar baru per jenis gawang, dibulatkan ke bawah ke meter penuh (rundown).
+     kms selalu = meter bulat / 1000, jadi kms x 1000 tidak pernah menyisakan pecahan di Excel. */
+  function ruteBulat(data) {
+    var idx = indeks(data), rute = { JTM1: 0, JTM3: 0, JTR1: 0, JTR3: 0, UB1: 0, UB3: 0 };
+    (data.gawang || []).forEach(function (g) {
+      if (g.dihapus || g.status_aset === 'EKSISTING' || !(g.jenis in rute) || !idx.tiang[g.dari] || !idx.tiang[g.ke]) return;
+      rute[g.jenis] += panjangPakai(g);
+    });
+    Object.keys(rute).forEach(function (k) { rute[k] = rounddown(rute[k]); });
+    return rute;
+  }
+  /* Panjang kabel = rundown(meter rute x jumlah kawat x (1 + andongan)), sama persis dengan rumus RAB:
+     ROUNDDOWN(ROUND(kms x kawat x 1000 x (1 + andongan), 6), 0). ROUND 6 desimal membuang galat pecahan
+     (misal 200 x 1,015 = 202,99999999999997) sehingga aplikasi dan Excel selalu menghasilkan angka yang sama. */
+  function kabel(meter, kawat, andongan) { return rounddown(Math.round(meter * kawat * (1 + andongan) * 1e6) / 1e6); }
   function keterangan(data, master) {
     var K = master.konstanta || {};
     var aA = K.andongan_aaac === undefined ? 0.015 : K.andongan_aaac;
     var aN = K.andongan_nfa === undefined ? 0.04 : K.andongan_nfa;
-    var rute = { JTM1: 0, JTM3: 0, JTR1: 0, JTR3: 0, UB1: 0, UB3: 0 };
-    (data.gawang || []).forEach(function (g) {
-      if (g.dihapus || g.status_aset === 'EKSISTING' || !(g.jenis in rute)) return;
-      rute[g.jenis] += panjangPakai(g);
-    });
+    var rute = ruteBulat(data);
     var trafo = (data.tiang || []).filter(function (t) { return !t.dihapus && Number(t.trafo_kva) > 0 && t.status_aset !== 'EKSISTING'; });
     var nT = trafo.length;
     var jarakJTM = rute.JTM1 + rute.JTM3 + rute.UB1 + rute.UB3;
     var jarakJTR = rute.JTR1 + rute.JTR3 + rute.UB1 + rute.UB3;
-    var a1 = r2(rute.UB1 * 1 * (1 + aA));
-    var a2 = r2(rute.JTM1 * 2 * (1 + aA));
-    var a3 = r2((rute.JTM3 + rute.UB3) * 3 * (1 + aA));
+    // A3C: UB 1F = 1 kawat (netral bersama LVTC), JTM 1F = 2 kawat (fasa + netral), UB 3F = 3 kawat, JTM 3F = 4 kawat (3 fasa + netral)
+    var a1 = kabel(rute.UB1, 1, aA);
+    var a2 = kabel(rute.JTM1, 2, aA);
+    var a3 = kabel(rute.UB3, 3, aA);
+    var a4 = kabel(rute.JTM3, 4, aA);
     var jA = jarakJTM > 0 ? (K.jumper_a3c === undefined ? 3 : K.jumper_a3c) : 0;
-    var subA = r2(a1 + a2 + a3 + jA);
-    var n2 = rounddown((rute.JTR1 + rute.UB1) * (1 + aN));
-    var n3 = rounddown((rute.JTR3 + rute.UB3) * (1 + aN));
+    var subA = a1 + a2 + a3 + a4 + jA;
+    var n2 = kabel(rute.JTR1 + rute.UB1, 1, aN);
+    var n3 = kabel(rute.JTR3 + rute.UB3, 1, aN);
     var jtA = nT * (K.jumper_trafo_a3c === undefined ? 2 : K.jumper_trafo_a3c);
     var jtN = nT * (K.jumper_trafo_nfa === undefined ? 2 : K.jumper_trafo_nfa);
-    var totA = rounddown(subA + jtA);
+    var totA = subA + jtA;
     var kva = trafo.map(function (t) { return Number(t.trafo_kva); });
     var baris = [
       ['Total Jarak JTM', jarakJTM, 'ms', jarakJTM / 1000, 'kms'],
       ['Panjang AAAC 1 x 70 mm2', a1, 'm'],
       ['Panjang AAAC 2 x 70 mm2', a2, 'm'],
-      ['Panjang AAAC 3 x 70 mm2', a3, 'm'],
+      ['Panjang AAAC 3 x 70 mm2', a3, 'm']
+    ];
+    if (a4 > 0) baris.push(['Panjang AAAC 3 x 70 + N 70 mm2', a4, 'm']);
+    baris = baris.concat([
       ['Jumper A3C', jA, 'm'],
       ['Subtotal Panjang A3C', subA, 'm'],
       ['Total Jarak JTR', jarakJTR, 'ms', jarakJTR / 1000, 'kms'],
@@ -472,15 +488,16 @@ var Rules = (function () {
       ['Jumper NFA2X-T (trafo)', jtN, 'm'],
       ['Total Panjang A3C', totA, 'm'],
       ['Total Panjang NFA2X-T 2x70+N.70mm2', n2 > 0 ? n2 + jtN : 0, 'm']
-    ];
+    ]);
     if (n3 > 0) baris.push(['Total Panjang NFA2X-T 3x70+N.70mm2', n3, 'm']);
     var calon = (data.rumah || []).filter(function (r) { return !r.dihapus && r.status === 'CALON'; });
     if (calon.length) {
       var va = calon.reduce(function (a, r) { return a + (Number(r.daya_va) || 0); }, 0);
-      baris.splice(10, 0, ['Calon pelanggan : ' + calon.length + ' rumah, ' + va.toLocaleString('id-ID') + ' VA', null, '']);
+      var iTrafo = baris.findIndex(function (b) { return /^Trafo :/.test(b[0]); });
+      baris.splice(iTrafo + 1, 0, ['Calon pelanggan : ' + calon.length + ' rumah, ' + va.toLocaleString('id-ID') + ' VA', null, '']);
     }
     return {
-      rute: rute, jarakJTM: jarakJTM, jarakJTR: jarakJTR, aaac1: a1, aaac2: a2, aaac3: a3,
+      rute: rute, jarakJTM: jarakJTM, jarakJTR: jarakJTR, aaac1: a1, aaac2: a2, aaac3: a3, aaac4: a4,
       subtotalA3C: subA, totalA3C: totA, nfa2: n2, nfa3: n3, totalNFA2: n2 > 0 ? n2 + jtN : 0,
       trafo: nT, baris: baris
     };
@@ -694,7 +711,7 @@ var Rules = (function () {
     var aktif = (data.tiang || []).filter(function (t) { return !t.dihapus && !t.dibongkar; });
     var awal = aktif.slice().sort(function (a, b) { return String(a.no).localeCompare(String(b.no), 'id', { numeric: true }); })[0];
     r.lat = awal ? Math.round(awal.lat * 1e6) / 1e6 : ''; r.lon = awal ? Math.round(awal.lon * 1e6) / 1e6 : '';
-    r.jtm_kms = Math.round(kt.jarakJTM) / 1000; r.jtr_kms = Math.round(kt.jarakJTR) / 1000;
+    r.jtm_kms = kt.jarakJTM / 1000; r.jtr_kms = kt.jarakJTR / 1000; // meter sudah bulat (rundown)
     r.gardu_kva = aktif.filter(function (t) { return t.status_aset !== 'EKSISTING'; }).reduce(function (s, t) { return s + (Number(t.trafo_kva) || 0); }, 0);
     var rumah = (data.rumah || []).filter(function (x) { return !x.dihapus; });
     r.capel = Number(l.capel_manual) > 0 ? Number(l.capel_manual) : rumah.filter(function (x) { return x.status === 'CALON'; }).length;
@@ -831,7 +848,7 @@ var Rules = (function () {
   }
 
   return {
-    JENIS: JENIS, KONDUKTOR: KONDUKTOR, paketSchoor: paketSchoor, kunciKons: kunciKons, jtrS: jtrS, jtrLama: jtrLama, adalahBongkarTiang: adalahBongkarTiang, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai,
+    JENIS: JENIS, KONDUKTOR: KONDUKTOR, paketSchoor: paketSchoor, kunciKons: kunciKons, jtrS: jtrS, jtrLama: jtrLama, adalahBongkarTiang: adalahBongkarTiang, kml: kml, ukuranTiang: ukuranTiang, TRAFO: TRAFO, KVA: KVA, konstruksiTrafo: konstruksiTrafo, jarak: jarak, arah: arah, sudutBelok: sudutBelok, panjangPakai: panjangPakai, ruteBulat: ruteBulat, kabel: kabel,
     indeks: indeks, analisisTiang: analisisTiang, saran: saran, gabung: gabung, perbaruiSemua: perbaruiSemua,
     rekap: rekap, keterangan: keterangan, validasi: validasi, rab: rab, geojson: geojson,
     gabungData: gabungData, tandaTangan: tandaTangan, waktu: waktu,

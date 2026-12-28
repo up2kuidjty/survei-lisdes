@@ -93,18 +93,14 @@
     });
     // penghantar baru (gawang eksisting tidak dihitung), km
     var km = { a3c_1f_n: 0, a3c_1f: 0, a3c_3f_n: 0, a3c_3f: 0, lvtc_1f: 0, lvtc_3f: 0 };
-    (doc.gawang || []).forEach(function (g) {
-      if (g.dihapus || g.status_aset === 'EKSISTING' || !idx.tiang[g.dari] || !idx.tiang[g.ke]) return;
-      var L = R.panjangPakai(g) / 1000;
-      switch (g.jenis) {
-        case 'JTM1': km.a3c_1f_n += L; break;            // fasa + netral A3C
-        case 'UB1': km.a3c_1f += L; km.lvtc_1f += L; break; // netral bersama LVTC
-        case 'JTM3': km.a3c_3f_n += L; break;
-        case 'UB3': km.a3c_3f += L; km.lvtc_3f += L; break;
-        case 'JTR1': km.lvtc_1f += L; break;
-        case 'JTR3': km.lvtc_3f += L; break;
-      }
-    });
+    // panjang rute per jenis sudah dibulatkan ke bawah ke meter penuh (Rules.ruteBulat), sama dengan Keterangan ABD
+    var ru = R.ruteBulat(doc);
+    km.a3c_1f_n = ru.JTM1 / 1000;                     // fasa + netral A3C
+    km.a3c_1f = ru.UB1 / 1000;                        // netral bersama LVTC
+    km.a3c_3f_n = ru.JTM3 / 1000;
+    km.a3c_3f = ru.UB3 / 1000;
+    km.lvtc_1f = (ru.JTR1 + ru.UB1) / 1000;
+    km.lvtc_3f = (ru.JTR3 + ru.UB3) / 1000;
     Object.keys(km).forEach(function (k) { km[k] = Math.round(km[k] * 1000) / 1000; });
     var P = {
       '1F': [['A3C 1x70 + 1x70 mm', km.a3c_1f_n], ['A3C 1x70 mm', km.a3c_1f], ['LVTC 2x70 + N70 mm', km.lvtc_1f]],

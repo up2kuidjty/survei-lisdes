@@ -248,6 +248,8 @@
       if (c === '-') { i++; return -faktor(); }
       if (c === '+') { i++; return faktor(); }
       if (t.substr(i, 9) === 'ROUNDDOWN') { i += 10; var a = jumlah(); i++; var d = jumlah(); i++; var p = Math.pow(10, d); return (a < 0 ? Math.ceil(a * p) : Math.floor(a * p + 1e-9)) / p; }
+      // ROUND Excel: setengah dibulatkan menjauhi nol; dipakai untuk membuang galat pecahan sebelum ROUNDDOWN
+      if (t.substr(i, 6) === 'ROUND(') { i += 6; var a2 = jumlah(); i++; var d2 = jumlah(); i++; var p2 = Math.pow(10, d2); return (a2 < 0 ? -1 : 1) * Math.round(Math.abs(a2) * p2) / p2; }
       if (c === 'R') { var m = /^R([13]):(\d+)/.exec(t.slice(i)); i += m[0].length; return Number((isian[m[1] + 'F'] || {})[m[2]]) || 0; }
       if (c === 'F') { var m2 = /^F:(\d+)/.exec(t.slice(i)); i += m2[0].length; return F(+m2[1]); }
       return angka();

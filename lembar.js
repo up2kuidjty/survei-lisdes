@@ -580,8 +580,9 @@ var Lembar = (function () {
     // rumus Excel: angka total ikut berubah bila panjang atau jumper diedit
     function rumus(label, f) { var k = id[label]; if (!k) return; sel.forEach(function (c) { if (c.id === k) c.f = f; }); }
     var ref = function (lbl) { return id[lbl] ? '{' + id[lbl] + '}' : '0'; };
-    rumus('Subtotal Panjang A3C', ['Panjang AAAC 1 x 70 mm2', 'Panjang AAAC 2 x 70 mm2', 'Panjang AAAC 3 x 70 mm2', 'Jumper A3C'].map(ref).join('+'));
-    rumus('Total Panjang A3C', 'ROUNDDOWN(' + ref('Subtotal Panjang A3C') + '+' + ref('Jumper A3C (trafo)') + ',0)');
+    // panjang kabel sudah bulat (rundown setelah andongan), jadi total cukup dijumlah
+    rumus('Subtotal Panjang A3C', ['Panjang AAAC 1 x 70 mm2', 'Panjang AAAC 2 x 70 mm2', 'Panjang AAAC 3 x 70 mm2', 'Panjang AAAC 3 x 70 + N 70 mm2', 'Jumper A3C'].map(ref).join('+'));
+    rumus('Total Panjang A3C', ref('Subtotal Panjang A3C') + '+' + ref('Jumper A3C (trafo)'));
     rumus('Total Panjang NFA2X-T 2x70+N.70mm2', 'IF(' + ref('Panjang NFA2X-T 2x70+N.70mm2') + '>0,' + ref('Panjang NFA2X-T 2x70+N.70mm2') + '+' + ref('Jumper NFA2X-T (trafo)') + ',0)');
     rumus('Total Panjang NFA2X-T 3x70+N.70mm2', ref('Panjang NFA2X-T 3x70+N.70mm2'));
     return { svg: tabelSel('keterangan', sel), y: y };
