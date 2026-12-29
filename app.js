@@ -63,14 +63,14 @@
   }
   function dalamPratinjau() { try { return window.self !== window.top; } catch (e) { return true; } }
   function show(v) {
-    ['vLogin', 'vHome', 'vLok', 'vRekap', 'vLaporan', 'vRab', 'vHss'].forEach(function (x) { $(x).hidden = x !== v; });
-    $('bBack').hidden = ['vLok', 'vRekap', 'vLaporan', 'vRab', 'vHss'].indexOf(v) < 0;
+    ['vLogin', 'vHome', 'vLok', 'vRekap', 'vLaporan', 'vDjk', 'vRab', 'vHss'].forEach(function (x) { $(x).hidden = x !== v; });
+    $('bBack').hidden = ['vLok', 'vRekap', 'vLaporan', 'vDjk', 'vRab', 'vHss'].indexOf(v) < 0;
     $('bInfoLok').hidden = v !== 'vLok';
     document.body.dataset.view = v;
     document.body.classList.toggle('masuk', v !== 'vLogin');
     document.querySelector('.bar').hidden = v === 'vLogin';
-    navSamping({ vHome: 'home', vRekap: 'rekap', vLaporan: 'laporan', vRab: 'rab', vHss: 'hss' }[v] || S.tab);
-    aturHakMenu(); navHp(v === 'vHome' ? 'home' : (v === 'vLaporan' ? 'laporan' : (v === 'vLok' ? S.tab : '')));
+    navSamping({ vHome: 'home', vRekap: 'rekap', vLaporan: 'laporan', vDjk: 'djk', vRab: 'rab', vHss: 'hss' }[v] || S.tab);
+    aturHakMenu(); navHp(v === 'vHome' ? 'home' : (v === 'vLaporan' || v === 'vDjk' ? 'laporan' : (v === 'vLok' ? S.tab : '')));
   }
   /* ---------- hak akses menu per peran ----------
    * ADMIN, VERIFIKATOR, MANAGER: semua menu. DRAFTER: semua kecuali Rekap Lokasi.
@@ -114,7 +114,7 @@
   function navSamping(aktif) {
     document.querySelectorAll('.side-nav button').forEach(function (b) {
       var t = b.dataset.nav;
-      b.disabled = ['home', 'rekap', 'laporan', 'rab', 'hss'].indexOf(t) < 0 && !S.doc; // menu dasbor selalu aktif
+      b.disabled = ['home', 'rekap', 'laporan', 'djk', 'rab', 'hss'].indexOf(t) < 0 && !S.doc; // menu dasbor selalu aktif
       b.classList.toggle('on', t === aktif);
     });
     var ses = Sync.sesi(), u = $('sideUser'); u.innerHTML = '';
@@ -130,6 +130,7 @@
       if (b.dataset.nav === 'home') { tutupSheet(); beranda(); }
       else if (b.dataset.nav === 'rekap') { tutupSheet(); halamanRekap(); }
       else if (b.dataset.nav === 'laporan') { tutupSheet(); halamanLaporan(); }
+      else if (b.dataset.nav === 'djk') { tutupSheet(); halamanDjk(); }
       else if (b.dataset.nav === 'rab') { tutupSheet(); halamanRab(); }
       else if (b.dataset.nav === 'hss') { tutupSheet(); halamanHss(); }
       else if (S.doc) pilihTab(b.dataset.nav);
@@ -309,7 +310,7 @@
   }
   function segarkanSetelahCocok(n) {
     if (!n) return;
-    if (!$('vHome').hidden) beranda(); else if (!$('vLaporan').hidden) halamanLaporan();
+    if (!$('vHome').hidden) beranda(); else if (!$('vLaporan').hidden) halamanLaporan(); else if (!$('vDjk').hidden) halamanDjk();
   }
   window.addEventListener('online', function () { sinkronHapusan(true).then(segarkanSetelahCocok); });
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') sinkronHapusan().then(segarkanSetelahCocok); });
@@ -685,16 +686,19 @@
     o += sec('Rincian Material Distribusi Utama (MDU)') + (mdu.length ? tbl(['No', 'Material', 'Satuan', { t: 'Volume', n: 1 }], mdu) : '<p class="lp-cat">Belum ada MDU yang terhitung.</p>');
     // E. RAB
     var sg = r.seg || { JTM: [0, 0, 0], JTR: [0, 0, 0], GARDU: [0, 0, 0] }, nmSeg = { JTM: 'Jaringan Tegangan Menengah (JTM)', JTR: 'Jaringan Tegangan Rendah (JTR)', GARDU: 'Gardu distribusi' };
-    var jml = [0, 0, 0], rab = ['JTM', 'JTR', 'GARDU'].map(function (k) { var x = sg[k]; jml[0] += x[0]; jml[1] += x[1]; jml[2] += x[2]; return [nmSeg[k], rp(x[0]), rp(x[1]), rp(x[2]), rp(x[0] + x[1] + x[2])]; });
-    var sub = jml[0] + jml[1] + jml[2], slo = r.rab_slo !== undefined ? Number(r.rab_slo) : Math.round(sub * (r.slo_persen || 2.5) / 100), dpp = sub + slo, ppn = r.rab_ppn !== undefined ? Number(r.rab_ppn) : Math.round(dpp * 0.11);
-    rab.push({ kls: 'jml', sel: ['Jumlah', rp(jml[0]), rp(jml[1]), rp(jml[2]), rp(sub)] });
-    rab.push({ kls: 'sub', sel: [{ v: 'Biaya SLO (' + fmt(r.slo_persen || 2.5, 1) + '% x jumlah)', span: 4 }, rp(slo)] });
-    rab.push({ kls: 'jml', sel: [{ v: 'Total sebelum PPN', span: 4 }, rp(dpp)] });
-    rab.push({ kls: 'sub', sel: [{ v: 'PPN 11%', span: 4 }, rp(ppn)] });
-    rab.push({ kls: 'tot', sel: [{ v: 'TOTAL ESTIMASI RAB (termasuk PPN)', span: 4 }, rp(dpp + ppn)] });
-    o += sec('Kebutuhan biaya (RAB indikatif)') + '<table class="lp-t lp-rab"><thead><tr><th>Uraian</th><th class="n">MDU</th><th class="n">Hardware</th><th class="n">Jasa</th><th class="n">Jumlah</th></tr></thead><tbody>' +
+    var persenSlo = r.slo_persen || 2.5, jml = [0, 0, 0, 0];
+    var rab = ['JTM', 'JTR', 'GARDU'].map(function (k) {
+      var x = sg[k], kk = k.toLowerCase(), sl = r['rab_slo_' + kk] !== undefined && r['rab_slo_' + kk] !== '' ? Number(r['rab_slo_' + kk]) : Math.round((x[0] + x[1] + x[2]) * persenSlo / 100);
+      jml[0] += x[0]; jml[1] += x[1]; jml[2] += x[2]; jml[3] += sl;
+      return [nmSeg[k], rp(x[0]), rp(x[1]), rp(x[2]), rp(sl), rp(x[0] + x[1] + x[2] + sl)];
+    });
+    var sub = jml[0] + jml[1] + jml[2], slo = jml[3], dpp = Number(r.rab_jumlah) || (sub + slo), ppn = r.rab_ppn !== undefined && r.rab_ppn !== '' ? Number(r.rab_ppn) : Math.round(dpp * 0.11);
+    rab.push({ kls: 'jml', sel: ['Jumlah', rp(jml[0]), rp(jml[1]), rp(jml[2]), rp(slo), rp(dpp)] });
+    rab.push({ kls: 'sub', sel: [{ v: 'PPN 11%', span: 5 }, rp(ppn)] });
+    rab.push({ kls: 'tot', sel: [{ v: 'TOTAL ESTIMASI RAB (termasuk PPN)', span: 5 }, rp(Number(r.rab_total) || (dpp + ppn))] });
+    o += sec('Kebutuhan biaya (RAB indikatif)') + '<table class="lp-t lp-rab"><thead><tr><th>Uraian</th><th class="n">MDU</th><th class="n">Hardware</th><th class="n">Jasa</th><th class="n">SLO ' + h(fmt(persenSlo, 1)) + '%</th><th class="n">Jumlah</th></tr></thead><tbody>' +
       rab.map(function (x) { var sel = x.sel || x; return '<tr' + (x.kls ? ' class="' + x.kls + '"' : '') + '>' + sel.map(function (c, i) { return '<td' + (c && c.span ? ' colspan="' + c.span + '"' : '') + (i > 0 || (c && c.span) ? ' class="n"' : '') + '>' + h(c && c.v !== undefined ? c.v : c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>' +
-      (r.termasuk_ppn ? '<p class="lp-cat">Dihitung dengan format RAB UP2K Jateng (sama dengan menu RAB) dan Harga Satuan ' + h(r.hss_versi || '') + '. Pengelompokan JTM, JTR, Gardu mengikuti ringkasan sheet RAB.</p>'
+      (r.termasuk_ppn ? '<p class="lp-cat">Dihitung dengan format RAB UP2K Jateng (sama dengan menu RAB) dan Harga Satuan ' + h(r.hss_versi || '') + '. Pengelompokan: tiang bergardu masuk Gardu, tiang JTM (termasuk JTM + JTR underbuilt) masuk JTM, tiang TR saja masuk JTR; SLO dibagi sebanding biaya tiap bagian. Ringkasan di bawah sheet RAB Excel tetap mengikuti blok template.</p>'
         : '<p class="lp-cat">Harga satuan dari Standar Konstruksi PRK 2019 (paket MDU, hardware, jasa). Angka ini estimasi dari data survei dan belum menggantikan RAB resmi.</p>');
     // F. catatan
     var err = val.filter(function (v) { return v.lv === 'err'; }), warn = val.filter(function (v) { return v.lv === 'warn'; });
@@ -731,7 +735,9 @@
     ['aaac_m', 'A3C 70 (m)'], ['fco', 'FCO'], ['la', 'Arrester'], ['tumpu', 'Isolator Tumpu 20kv'], ['tarik', 'Isolator Tarik 20kv'],
     ['trafo1', 'TRAFO 1 PH 50 KVA'], ['trafo3', 'TRAFO 3 PH 50 KVA'], ['lvsb', 'LVSB;DIST;3P;400V;250A;2LINE'],
     ['nfa3_m', 'LVTC 3x70+N70 mm² (m)', 'KONDUKTOR TR'], ['nfa2_m', 'LVTC 2x70+N70 mm² (m)', 'KONDUKTOR TR'], ['nyy_m', 'CABLE PWR;NYY;1X70mm2', 'KONDUKTOR TR']];
-  var KOL_RAB = [['b_mdu', 'Biaya MDU'], ['b_jtm', 'Biaya Jasa + Hdw JTM'], ['b_jtr', 'Biaya Jasa + Hdw JTR'], ['b_gardu', 'Biaya Jasa + Hdw Gardu'], ['b_slo', 'Biaya SLO'], ['b_total', 'TOTAL (termasuk PPN 11%)']];
+  var KOL_RAB = [['b_mdu', 'Biaya MDU'], ['b_jtm', 'Biaya Jasa + Hdw JTM'], ['b_jtr', 'Biaya Jasa + Hdw JTR'], ['b_gardu', 'Biaya Jasa + Hdw Gardu'],
+    ['b_slo_jtm', 'Biaya SLO JTM'], ['b_slo_jtr', 'Biaya SLO JTR'], ['b_slo_gardu', 'Biaya SLO Gardu'], ['b_total', 'TOTAL (termasuk PPN 11%)'],
+    ['biaya_jtm', 'Total JTM'], ['biaya_jtr', 'Total JTR'], ['biaya_gardu', 'Total Gardu']];
   function halamanRekap() {
     if (!bolehMenu('rekap')) { toast('Menu Rekap Lokasi hanya untuk admin dan verifikator.'); beranda(); return; }
     S.doc = null; tutupSheet(); show('vRekap');
@@ -905,6 +911,93 @@
     var lebar = [5, 22, 9, 10, 10, 10].concat(KOL_RAB.map(function () { return 16; })).concat(KOL_MAT.map(function () { return 11; }));
     return { nama: 'Rekap Material UP3', baris: rows, gabung: gabung, lebar: lebar, beku: { kol: 2, bar: 4 }, tinggi: { 3: 40 } };
   }
+
+
+  /* ---------- menu Rekap DJK (format RAB Gambar Review DJK APBN) ---------- */
+  S.djk = { q: '', up3: '', status: '', hal: 1, per: 25 };
+  function halamanDjk() {
+    S.doc = null; tutupSheet(); show('vDjk');
+    $('hJudul').textContent = 'Rekap DJK'; $('hSub').textContent = 'Program ' + tahunDipilih() + ' · rekap biaya JTM, JTR, Gardu dan SLO per lokasi';
+    $('isiDjk').innerHTML = '<p class="kecil" style="padding:14px">Memuat data...</p>';
+    muatBaris().then(function (h) {
+      S.baris = h.baris;
+      $('infoDjk').textContent = (hanyaMilikSendiri() ? 'Hanya lokasi hasil survei Anda · ' : '') + (h.server ? 'Data server dan perangkat ini' : 'Data di perangkat ini saja');
+      saringDjk(); isiDjk();
+    });
+  }
+  $('bDjkMuat').addEventListener('click', halamanDjk);
+  $('bKeDjk').addEventListener('click', halamanDjk);
+  function barisDjk() {
+    var dasar = (S.baris || []).filter(function (r) { return !hanyaMilikSendiri() || milikSaya(r); });
+    return saringBaris(dasar, S.djk).sort(function (a, b) {
+      return String(a.up3 || '').localeCompare(String(b.up3 || '')) || String(a.kabupaten || '').localeCompare(String(b.kabupaten || '')) || String(a.desa || '').localeCompare(String(b.desa || '')) || String(a.dusun || a.nama || '').localeCompare(String(b.dusun || b.nama || ''));
+    });
+  }
+  function saringDjk() {
+    var f = S.djk, sr = $('saringDjk'), semua = S.baris || []; sr.innerHTML = '';
+    var cari = el('input', { type: 'search', placeholder: 'Cari lokasi, desa, kabupaten...', value: f.q, 'aria-label': 'Cari rekap DJK' });
+    cari.addEventListener('input', function () { f.q = this.value; f.hal = 1; isiDjk(); });
+    sr.appendChild(cari);
+    sr.appendChild(pilihSaring('UP3', f.up3, Rules.UP3_JATENG.concat(nilaiUnik(semua, 'up3')).filter(function (v, i, a) { return v && a.indexOf(v) === i; }).map(function (u) { return [u, u]; }), function (v) { f.up3 = v; f.hal = 1; isiDjk(); }));
+    sr.appendChild(pilihSaring('Status', f.status, Object.keys(STATUS).map(function (k) { return [k, STATUS[k]]; }), function (v) { f.status = v; f.hal = 1; isiDjk(); }));
+  }
+  function isiDjk() {
+    var f = S.djk, rows = barisDjk(), data = RekapDjk.susun(rows), box = $('isiDjk'), rk = $('ringkasDjk');
+    box.innerHTML = ''; rk.innerHTML = '';
+    var J = function (k) { return data.reduce(function (s, o) { return s + (Number(o[k]) || 0); }, 0); };
+    [['Lokasi', rows.length, 'sesuai saringan'], ['RAB JTM', rupiahSingkat(J('AB')), 'SLO ' + rupiahSingkat(J('AG'))], ['RAB JTR', rupiahSingkat(J('AC')), 'SLO ' + rupiahSingkat(J('AH'))],
+     ['RAB Gardu', rupiahSingkat(J('AD')), 'SLO ' + rupiahSingkat(J('AI'))], ['Total RAB', rupiahSingkat(J('AF')), 'sebelum PPN'], ['Total Biaya Fisik', rupiahSingkat(J('Y')), 'termasuk PPN 11%']].forEach(function (x) {
+      rk.appendChild(el('div', { class: 'stat' }, [el('span', { text: x[0] }), el('b', { text: String(x[1]) }), el('i', { text: x[2] })]));
+    });
+    var kurang = rows.filter(function (r) { return (Number(r.b_total) || 0) > 0 && (r.rab_jtm === undefined || r.rab_jtm === ''); }).length;
+    $('bDjkUnduh').disabled = !rows.length;
+    if (!rows.length) { box.appendChild(el('div', { class: 'kosong', text: (S.baris || []).length ? 'Tidak ada lokasi yang cocok dengan saringan.' : 'Belum ada lokasi hasil survei.' })); $('halDjk').innerHTML = ''; return; }
+    if (kurang) box.appendChild(el('p', { class: 'kecil peringatan-djk', text: kurang + ' lokasi dari server belum punya pemisahan biaya per bagian. Admin: jalankan menu "Hitung ulang Rekap Lokasi" di spreadsheet.' }));
+    var nHal = Math.max(1, Math.ceil(rows.length / f.per)); if (f.hal > nHal) f.hal = nHal;
+    var awal = (f.hal - 1) * f.per, tampil = data.slice(awal, awal + f.per);
+    var KOL = [['B', 'No'], ['K', 'Nama lokasi'], ['L', 'Kode desa'], ['O', 'Tahap'], ['Q', 'JTM (kms)', 3], ['R', 'JTR (kms)', 3], ['S', 'Gardu (kVA)', 0], ['T', 'Capel', 0],
+      ['AB', 'RAB JTM', 'rp'], ['AC', 'RAB JTR', 'rp'], ['AD', 'RAB Gardu', 'rp'], ['AG', 'SLO JTM', 'rp'], ['AH', 'SLO JTR', 'rp'], ['AI', 'SLO Gardu', 'rp'], ['AF', 'Total RAB', 'rp'],
+      ['V', 'Fisik JTM', 'rp'], ['W', 'Fisik JTR', 'rp'], ['X', 'Fisik Gardu', 'rp'], ['Y', 'Total Biaya Fisik', 'rp']];
+    var tb = el('table', { class: 'tabel-lok tabel-djk' }), th = el('tr');
+    KOL.forEach(function (k) { th.appendChild(el('th', { scope: 'col', class: k[2] !== undefined ? 'angka' : '', text: k[1] })); });
+    tb.appendChild(el('thead', {}, [th]));
+    var body = el('tbody');
+    tampil.forEach(function (o, i) {
+      var tr = el('tr', { class: rows[awal + i]._lokal ? '' : 'jauh' });
+      KOL.forEach(function (k) {
+        var v = o[k[0]], t = k[2] === 'rp' ? rp(Number(v) || 0) : (typeof k[2] === 'number' ? fmt(Number(v) || 0, k[2]) : String(v === '' || v === undefined ? '-' : v));
+        tr.appendChild(el('td', { 'data-label': k[1], class: k[2] !== undefined ? 'angka' : (k[0] === 'K' ? '' : 'kecil'), text: t }));
+      });
+      body.appendChild(tr);
+    });
+    var tf = el('tr', { class: 'jml' });
+    KOL.forEach(function (k, i) {
+      var t = i === 1 ? 'Jumlah ' + rows.length + ' lokasi' : (k[2] === 'rp' ? rp(J(k[0])) : (typeof k[2] === 'number' ? fmt(J(k[0]), k[2]) : ''));
+      tf.appendChild(el('td', { 'data-label': k[1], class: k[2] !== undefined ? 'angka' : '', text: t }));
+    });
+    tb.appendChild(body); tb.appendChild(el('tfoot', {}, [tf])); box.appendChild(tb);
+    var hl = $('halDjk'); hl.innerHTML = '';
+    hl.appendChild(el('span', { class: 'kecil', text: 'Menampilkan ' + (awal + 1) + '–' + (awal + tampil.length) + ' dari ' + rows.length }));
+    if (nHal > 1) {
+      var g = el('div', { class: 'hal-tombol' });
+      g.appendChild(el('button', { class: 'btn sek', disabled: f.hal <= 1, text: '‹ Sebelumnya', onclick: function () { f.hal--; isiDjk(); } }));
+      g.appendChild(el('span', { class: 'kecil', text: 'Hal. ' + f.hal + ' / ' + nHal }));
+      g.appendChild(el('button', { class: 'btn sek', disabled: f.hal >= nHal, text: 'Berikutnya ›', onclick: function () { f.hal++; isiDjk(); } }));
+      hl.appendChild(g);
+    }
+  }
+  $('bDjkUnduh').addEventListener('click', function () {
+    var b = this, rows = barisDjk(); if (!rows.length) return;
+    b.disabled = true; b.textContent = 'Menyiapkan berkas...';
+    var selesai = function () { b.disabled = false; b.textContent = 'Unduh Rekap DJK (.xlsx)'; };
+    fetch('djk-induk.xlsx').then(function (res) { if (!res.ok) throw new Error('template DJK tidak tersedia (' + res.status + ')'); return res.arrayBuffer(); })
+      .then(function (tpl) { return RekapDjk.buatXlsx(tpl, rows); })
+      .then(function (u8) {
+        var up = S.djk.up3 ? ' ' + S.djk.up3 : '';
+        unduh('Rekap DJK Lisdes UP2K Jateng ' + tahunDipilih() + up + '.xlsx', new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        selesai(); toast('Rekap DJK diunduh (' + rows.length + ' lokasi).');
+      }).catch(function (e) { selesai(); toast('Gagal membuat Rekap DJK: ' + e.message); });
+  });
 
   /* ---------- tabel lokasi di beranda ---------- */
   S.tbl = { q: '', up3: '', tahap: '', status: '', urut: 'updated_at', arah: -1, hal: 1, per: 10 };
@@ -2439,9 +2532,10 @@
     if (bR) {
       box.appendChild(el('h3', { text: 'RAB (' + bR.hss_versi + ', sama dengan menu RAB)' }));
       var nmS = { JTM: 'JTM', JTR: 'JTR', GARDU: 'Gardu' }, rowsR = Object.keys(nmS).map(function (k) {
-        var g = bR.seg[k]; return el('tr', {}, [el('td', {}, [nmS[k], el('span', { class: 'rab-sub', text: 'MDU ' + rp(g[0]) + ' · HDW ' + rp(g[1]) + ' · Jasa ' + rp(g[2]) })]), el('td', { class: 'n', text: rp(g[0] + g[1] + g[2]) })]);
+        var g = bR.seg[k], sl = Number(bR['rab_slo_' + k.toLowerCase()]) || 0;
+        return el('tr', {}, [el('td', {}, [nmS[k], el('span', { class: 'rab-sub', text: 'MDU ' + rp(g[0]) + ' · HDW ' + rp(g[1]) + ' · Jasa ' + rp(g[2]) + ' · SLO ' + rp(sl) })]), el('td', { class: 'n', text: rp(g[0] + g[1] + g[2] + sl) })]);
       });
-      [['SLO ' + fmt(bR.slo_persen, 1) + '%', bR.rab_slo], ['Jumlah sebelum PPN', bR.rab_jumlah, 1], ['PPN 11%', bR.rab_ppn], ['Total termasuk PPN', bR.rab_total, 1]].forEach(function (x) {
+      [['Jumlah sebelum PPN (SLO ' + fmt(bR.slo_persen, 1) + '% ' + rp(bR.rab_slo) + ')', bR.rab_jumlah, 1], ['PPN 11%', bR.rab_ppn], ['Total termasuk PPN', bR.rab_total, 1]].forEach(function (x) {
         rowsR.push(el('tr', {}, [el('td', {}, [x[2] ? el('b', { text: x[0] }) : x[0]]), el('td', { class: 'n' }, [x[2] ? el('b', { text: rp(x[1]) }) : rp(x[1])])]));
       });
       box.appendChild(el('table', { class: 'tbl' }, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Kelompok' }), el('th', { class: 'n', text: 'Jumlah' })])]), el('tbody', {}, rowsR)]));
@@ -2684,7 +2778,8 @@
   var RAB = { siap: null, hss: { aktif: '', versi: [], hss_tahun: {} }, itemVersi: {}, memo: {}, idn: {}, f: { q: '', up3: '', hal: 1, per: 10 }, hf: { q: '', gol: '', hal: 1, per: 50 }, lihat: null };
   var SUMBER_DANA = (window.RabExcel && RabExcel.SUMBER_DANA) || ['APBN', 'APLN', 'PMN', 'ADB LOAN'];
   /* nilai biaya di Lokasi, Rekap Lokasi, Laporan dihitung dengan mesin RAB yang sama dengan menu RAB */
-  var KUNCI_BIAYA = ['b_mdu', 'b_jtm', 'b_jtr', 'b_gardu', 'b_slo', 'biaya_jtm', 'biaya_jtr', 'biaya_gardu', 'b_total', 'b_hdw', 'b_jasa', 'slo_persen', 'seg',
+  var KUNCI_BIAYA = ['b_mdu', 'b_jtm', 'b_jtr', 'b_gardu', 'b_slo', 'b_slo_jtm', 'b_slo_jtr', 'b_slo_gardu', 'biaya_jtm', 'biaya_jtr', 'biaya_gardu', 'b_total', 'b_hdw', 'b_jasa', 'slo_persen', 'seg',
+    'rab_jtm', 'rab_jtr', 'rab_gardu', 'rab_slo_jtm', 'rab_slo_jtr', 'rab_slo_gardu',
     'rab_mdu', 'rab_hdw', 'rab_jasa', 'rab_slo', 'rab_jumlah', 'rab_ppn', 'rab_total', 'rab_tanpa_harga', 'hss_versi', 'termasuk_ppn'];
   function hookBiaya(d) {
     if (!window.RabExcel || !window.RAB_MODEL || !window.RabPeta) return null;

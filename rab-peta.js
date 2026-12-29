@@ -65,29 +65,44 @@
     return { lembar: lem, seksi: ti.jtm ? 'JTM' : 'JTR', nama: nama };
   }
 
-  /* hasil: { item: [{lembar, seksi, nama, kode, q}], penghantar: {...km}, ringkas } */
+  /* Bagian rekap biaya (keputusan Jackie 28 Des 2026): tiang bergardu masuk GARDU; tiang yang memikul JTM (JTM murni atau
+     JTM + JTR underbuilt) masuk JTM; tiang TR saja masuk JTR. Konstruksi mengikuti seksinya (JTM, JTR, GARDU); aksesori
+     tiang (grounding, schoor) mengikuti seksi dari tempat(), kecuali di tiang bergardu masuk GARDU; penghantar A3C masuk JTM, LVTC masuk JTR. */
+  function bagianTiang(ti) { return ti.trafo ? 'GARDU' : (ti.jtm ? 'JTM' : 'JTR'); }
+  /* grounding (CM/SM2-11, 2-11M, 2-12, 2-12A) dan paket schoor (CE/SE, F1-2): di tiang bergardu masuk GARDU (keputusan Jackie 29 Des 2026) */
+  var RE_AKS = /^((CM|SM)2-1[12][AM]?|(CE|SE)\d+-\d+|F1-2)$/;
+  function bagianItem(tp, ti, k) {
+    if (tp.seksi === 'TIANG' || tp.seksi === 'BONGKAR') return bagianTiang(ti);
+    if (ti && ti.trafo && k && RE_AKS.test(k)) return 'GARDU';
+    if (tp.seksi === 'JTM' || tp.seksi === 'JTR' || tp.seksi === 'GARDU') return tp.seksi;
+    return ti && ti.jtm ? 'JTM' : 'JTR';
+  }
+  /* hasil: { item: [{lembar, seksi, nama, kode, q, bagian}], penghantar: {...km}, ringkas } */
   function petaRekap(doc) {
     siap();
-    var idx = R.indeks(doc), item = {}, kodeTanpaHarga = [];
+    var idx = R.indeks(doc), item = {};
     function tambah(tp, kode, q, pindah) {
-      var kunci = tp.lembar + '|' + tp.seksi + '|' + tp.nama + (pindah ? '|P' : '');
-      if (!item[kunci]) item[kunci] = { lembar: tp.lembar, seksi: tp.seksi, nama: tp.nama, kode: kode, q: 0, tambahan: !!tp.tambahan, kva: tp.kva, pindah: !!pindah };
+      var bg = tp.bagian || 'JTM';
+      var kunci = tp.lembar + '|' + tp.seksi + '|' + tp.nama + (pindah ? '|P' : '') + '|' + bg;
+      if (!item[kunci]) item[kunci] = { lembar: tp.lembar, seksi: tp.seksi, nama: tp.nama, kode: kode, q: 0, tambahan: !!tp.tambahan, kva: tp.kva, pindah: !!pindah, bagian: bg };
       item[kunci].q += q;
     }
     Object.keys(idx.tiang).forEach(function (id) {
       var t = idx.tiang[id], ti = infoTiang(t, idx), lemT = (ti.jtm3 || ti.jtr3) ? '3F' : '1F';
+      var tiDasar = ti;
       (t.kons || []).forEach(function (x) {
         var q = Number(x.q) || 0; if (!q || !x.k) return;
-        if (x.k === 'CCO 70/70') { tambah({ lembar: ti.jtm3 ? '3F' : '1F', seksi: 'PENGHANTAR', nama: 'Compresion Conector G type 70 mm² / 70 mm²' }, x.k, q); return; }
+        if (x.k === 'CCO 70/70') { tambah({ lembar: ti.jtm3 ? '3F' : '1F', seksi: 'PENGHANTAR', nama: 'Compresion Conector G type 70 mm² / 70 mm²', bagian: ti.trafo ? 'GARDU' : 'JTM' }, x.k, q); return; }
         var bt = /^BT-(\d+)M$/.exec(x.k);
         if (bt) { // bongkar tiang eksisting yang diganti tiang sisip
           var tg = Number(bt[1]) <= 7 ? '7M-100' : (Number(bt[1]) <= 9 ? '9M-200' : '11M-200');
-          tambah({ lembar: lemT, seksi: 'BONGKAR', nama: 'Upah Bongkar Tiang Beton ' + tg + ' daN+E' }, x.k, q); return;
+          tambah({ lembar: lemT, seksi: 'BONGKAR', nama: 'Upah Bongkar Tiang Beton ' + tg + ' daN+E', bagian: bagianTiang(tiDasar) }, x.k, q); return;
         }
-        tambah(tempat(x.k, x.why, ti, t), x.k, q, x.pindah);
+        var tp = tempat(x.k, x.why, ti, t); tp.bagian = bagianItem(tp, ti, x.k);
+        tambah(tp, x.k, q, x.pindah);
         if (x.pindah) { // pindahan: upah bongkar dari tiang lama bila template punya barisnya
           var nb = UPAH_BONGKAR[x.k.replace(/^S/, 'C')];
-          if (nb) tambah({ lembar: lemT, seksi: 'BONGKAR', nama: nb }, x.k, q);
+          if (nb) tambah({ lembar: lemT, seksi: 'BONGKAR', nama: nb, bagian: tp.bagian }, x.k, q);
         }
       });
     });
@@ -106,10 +121,10 @@
       '1F': [['A3C 1x70 + 1x70 mm', km.a3c_1f_n], ['A3C 1x70 mm', km.a3c_1f], ['LVTC 2x70 + N70 mm', km.lvtc_1f]],
       '3F': [['A3C 3x70 + 1x70 mm', km.a3c_3f_n], ['A3C 3x70 mm', km.a3c_3f], ['LVTC 3x70 + N70 mm', km.lvtc_3f]]
     };
-    Object.keys(P).forEach(function (lem) { P[lem].forEach(function (p) { if (p[1] > 0) tambah({ lembar: lem, seksi: 'PENGHANTAR', nama: p[0] }, '', p[1]); }); });
+    Object.keys(P).forEach(function (lem) { P[lem].forEach(function (p) { if (p[1] > 0) tambah({ lembar: lem, seksi: 'PENGHANTAR', nama: p[0], bagian: /^LVTC/.test(p[0]) ? 'JTR' : 'JTM' }, '', p[1]); }); });
     return { item: Object.keys(item).map(function (k) { return item[k]; }), km: km };
   }
 
   function tahunProgram(l) { siap(); return R && R.tahunProgram ? R.tahunProgram(l) : 0; }
-  return { petaRekap: petaRekap, tempat: tempat, infoTiang: infoTiang, tahunProgram: tahunProgram };
+  return { petaRekap: petaRekap, tempat: tempat, infoTiang: infoTiang, bagianTiang: bagianTiang, tahunProgram: tahunProgram };
 });

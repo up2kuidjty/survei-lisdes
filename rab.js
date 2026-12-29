@@ -218,22 +218,27 @@
   function siapkanIsian(doc, idn) {
     siap();
     idn = idn || {};
-    var pr = P.petaRekap(doc), isian = { '1F': {}, '3F': {}, P: { '1F': {}, '3F': {} } }, tanpaBaris = [];
+    var pr = P.petaRekap(doc), tanpaBaris = [];
+    function kosong() { return { '1F': {}, '3F': {}, P: { '1F': {}, '3F': {} } }; }
+    // isian: seluruh lokasi (dipakai Excel RAB); bagian: isian terpisah JTM / JTR / GARDU untuk rekap biaya per bagian
+    var isian = kosong(), bagian = { JTM: kosong(), JTR: kosong(), GARDU: kosong() };
+    function isi(target, lem, r, q, pindah) { var tuju = pindah ? target.P[lem] : target[lem]; tuju[r] = bulat((tuju[r] || 0) + q); }
     pr.item.forEach(function (it) {
+      var bg = bagian[it.bagian] || bagian.JTM;
       if (it.seksi === 'BONGKAR') {
         var bb = barisBongkar()[kunci(it.nama)];
         if (!bb) { tanpaBaris.push(it); return; }
-        isian[it.lembar][bb[it.lembar]] = bulat((isian[it.lembar][bb[it.lembar]] || 0) + it.q);
+        isi(isian, it.lembar, bb[it.lembar], it.q); isi(bg, it.lembar, bb[it.lembar], it.q);
         return;
       }
       var lok = M.peta[it.lembar + '|' + it.seksi + '|' + it.nama];
       if (!lok) { tanpaBaris.push(it); return; }
-      var lem = lok[0] === LEMBAR['3F'] ? '3F' : '1F', r = lok[1], tuju = it.pindah ? isian.P[lem] : isian[lem];
-      tuju[r] = bulat((tuju[r] || 0) + it.q);
+      var lem = lok[0] === LEMBAR['3F'] ? '3F' : '1F';
+      isi(isian, lem, lok[1], it.q, it.pindah); isi(bg, lem, lok[1], it.q, it.pindah);
     });
     var rit = Number(idn.transport_rit);
-    if (rit > 0) isian['1F'][M.transport['1F']] = rit;
-    return { isian: isian, item: pr.item, km: pr.km, tanpaBaris: tanpaBaris };
+    if (rit > 0) isian['1F'][M.transport['1F']] = rit; // transportasi dibagi ke bagian sebanding biayanya (lihat hitungBagian)
+    return { isian: isian, bagian: bagian, item: pr.item, km: pr.km, tanpaBaris: tanpaBaris };
   }
   function bulat(v) { return Math.round(v * 1e6) / 1e6; }
 
@@ -493,25 +498,53 @@
   /* Kebutuhan biaya untuk Rekap Lokasi / Rekap Material UP3 / dasbor, persis seperti ringkasan
    * "Biaya MDU ... Biaya Gardu" di bawah sheet RAB (template): semua angka TERMASUK PPN 11%.
    * Juga rincian RAB sebelum PPN (rab_*). */
+  /*
+   * Biaya per bagian JTM / JTR / GARDU menurut fungsi tiang (lihat RabPeta.bagianTiang): tiap bagian dihitung dengan mesin
+   * yang sama dari isiannya sendiri. Selisih kecil dengan total lokasi (transportasi dan pembulatan yang tidak linear)
+   * dibagi sebanding biaya tiap bagian, sehingga jumlah ketiga bagian selalu sama dengan total RAB. SLO tiap bagian =
+   * tarif SLO x biaya bagian itu. Hasil per bagian: { mdu, hdw, jasa, sebelum, slo, jumlah, ppn, total } (rupiah, belum dibulatkan).
+   */
+  function hitungBagian(isi, harga, h) {
+    siap();
+    harga = harga || susunHarga(null); h = h || hitung(isi.isian, harga);
+    var B = ['JTM', 'JTR', 'GARDU'], o = {}, jml = { mdu: 0, hdw: 0, jasa: 0 };
+    B.forEach(function (k) { var x = hitung(isi.bagian[k], harga); o[k] = { mdu: x.mduSaja, hdw: x.hdwSaja, jasa: x.jasaSaja }; jml.mdu += x.mduSaja; jml.hdw += x.hdwSaja; jml.jasa += x.jasaSaja; });
+    var target = { mdu: h.mduSaja, hdw: h.hdwSaja, jasa: h.jasaSaja }, residu = 0;
+    ['mdu', 'hdw', 'jasa'].forEach(function (kol) {
+      var sisa = target[kol] - jml[kol]; residu += sisa;
+      if (Math.abs(sisa) < 1e-6) return;
+      var dasar = B.reduce(function (a, k) { return a + o[k].mdu + o[k].hdw + o[k].jasa; }, 0);
+      B.forEach(function (k) { var w = dasar > 0 ? (o[k].mdu + o[k].hdw + o[k].jasa) / dasar : (k === 'JTM' ? 1 : 0); o[k][kol] += sisa * w; });
+    });
+    B.forEach(function (k) {
+      var x = o[k]; x.sebelum = x.mdu + x.hdw + x.jasa; x.slo = x.sebelum * h.tarifSlo; x.jumlah = x.sebelum + x.slo; x.ppn = x.jumlah * 0.11; x.total = x.jumlah + x.ppn;
+    });
+    o.residu = residu;
+    return o;
+  }
   function biayaRekap(doc, sv, harga) {
     siap();
-    var idn = identitas(doc, sv), isi = siapkanIsian(doc, idn), h = hitung(isi.isian, harga || susunHarga(null)), p = 1.11, s = h.seg;
-    var bulat = Math.round;
+    harga = harga || susunHarga(null);
+    var idn = identitas(doc, sv), isi = siapkanIsian(doc, idn), h = hitung(isi.isian, harga), p = 1.11, bg = hitungBagian(isi, harga, h);
+    var bulat = Math.round, J = bg.JTM, T = bg.JTR, G = bg.GARDU;
     var o = {
       b_mdu: bulat(h.mduSaja * p),
-      b_jtm: bulat((s.JTM.hdw + s.JTM.jasa) * p),
-      b_jtr: bulat((s.JTR.hdw + s.JTR.jasa - h.slo) * p),
-      b_gardu: bulat((s.GARDU.hdw + s.GARDU.jasa) * p),
+      b_jtm: bulat((J.hdw + J.jasa) * p),
+      b_jtr: bulat((T.hdw + T.jasa) * p),
+      b_gardu: bulat((G.hdw + G.jasa) * p),
       b_slo: bulat(h.slo * p),
-      biaya_jtm: bulat((s.JTM.mdu + s.JTM.hdw + s.JTM.jasa) * p),
-      biaya_jtr: bulat((s.JTR.mdu + s.JTR.hdw + s.JTR.jasa) * p),
-      biaya_gardu: bulat((s.GARDU.mdu + s.GARDU.hdw + s.GARDU.jasa) * p),
+      b_slo_jtm: bulat(J.slo * p), b_slo_jtr: bulat(T.slo * p), b_slo_gardu: bulat(G.slo * p),
+      // biaya fisik per bagian: material + hardware + jasa + SLO bagian itu, termasuk PPN 11%
+      biaya_jtm: bulat(J.total), biaya_jtr: bulat(T.total), biaya_gardu: bulat(G.total),
       b_total: bulat(h.total),
       b_hdw: bulat(h.hdw * p), b_jasa: bulat(h.jasa * p), slo_persen: h.tarifSlo * 100,
-      // rincian sebelum PPN per segmen, tanpa SLO (laporan menambahkan SLO dan PPN sendiri)
-      seg: { JTM: [s.JTM.mdu, s.JTM.hdw, s.JTM.jasa].map(bulat), JTR: [s.JTR.mdu, s.JTR.hdw, s.JTR.jasa - h.slo].map(bulat), GARDU: [s.GARDU.mdu, s.GARDU.hdw, s.GARDU.jasa].map(bulat) },
+      // rincian sebelum PPN per bagian, tanpa SLO (laporan menambahkan SLO dan PPN sendiri)
+      seg: { JTM: [J.mdu, J.hdw, J.jasa].map(bulat), JTR: [T.mdu, T.hdw, T.jasa].map(bulat), GARDU: [G.mdu, G.hdw, G.jasa].map(bulat) },
+      // format DJK: RAB per bagian sebelum PPN tanpa SLO, SLO per bagian
+      rab_jtm: bulat(J.sebelum), rab_jtr: bulat(T.sebelum), rab_gardu: bulat(G.sebelum),
+      rab_slo_jtm: bulat(J.slo), rab_slo_jtr: bulat(T.slo), rab_slo_gardu: bulat(G.slo),
       rab_mdu: bulat(h.mdu), rab_hdw: bulat(h.hdw), rab_jasa: bulat(h.jasa), rab_slo: bulat(h.slo), rab_jumlah: bulat(h.jumlah), rab_ppn: bulat(h.ppn), rab_total: bulat(h.total),
-      rab_tanpa_harga: h.tanpaHarga.length, hss_versi: (harga || {}).versi || M.hss.versiDasar, termasuk_ppn: true
+      rab_tanpa_harga: h.tanpaHarga.length, hss_versi: harga.versi || M.hss.versiDasar, termasuk_ppn: true
     };
     return o;
   }
@@ -525,8 +558,8 @@
   }
 
   var api = {
-    identitas: identitas, biayaRekap: biayaRekap, SUMBER_DANA: SUMBER_DANA, blokTambahanTerpakai: blokTambahanTerpakai, susunHarga: susunHarga, siapkanIsian: siapkanIsian, hitung: hitung, buatXlsx: buatXlsx,
-    bacaHssExcel: bacaHssExcel, bandingkan: bandingkan, _uji: { tulisSel: tulisSel, sembunyikan: sembunyikan, bacaZip: bacaZip, nilaiRumus: nilaiRumus }
+    identitas: identitas, biayaRekap: biayaRekap, hitungBagian: hitungBagian, SUMBER_DANA: SUMBER_DANA, blokTambahanTerpakai: blokTambahanTerpakai, susunHarga: susunHarga, siapkanIsian: siapkanIsian, hitung: hitung, buatXlsx: buatXlsx,
+    bacaHssExcel: bacaHssExcel, bandingkan: bandingkan, zip: { baca: bacaZip, isi: isiEntri, entri: entriBaru, tulis: tulisZip }, _uji: { tulisSel: tulisSel, sembunyikan: sembunyikan, bacaZip: bacaZip, nilaiRumus: nilaiRumus }
   };
   Object.defineProperty(api, 'model', { enumerable: true, get: function () { siap(); return M; } });
   return api;

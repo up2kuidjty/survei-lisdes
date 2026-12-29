@@ -691,8 +691,8 @@ var Rules = (function () {
     ['nyy_m', 'Cable NYY 1x70 mm2 0.6/1 kV (Meter)', 'Material', 'n'],
     ['penyulang', 'Nama penyulang', 'Sumber', 't'], ['jarak_eks_kms', 'Jarak dari jaringan eksisting (kms)', 'Sumber', 'd3'], ['gi', 'Dari GI/KIT', 'Sumber', 't'],
     ['b_mdu', 'Biaya MDU', KB, 'rp'], ['b_jtm', 'Biaya Jasa + Hdw JTM', KB, 'rp'], ['b_jtr', 'Biaya Jasa + Hdw JTR', KB, 'rp'],
-    ['b_gardu', 'Biaya Jasa + Hdw Gardu', KB, 'rp'], ['b_slo', 'Biaya SLO', KB, 'rp'],
-    ['biaya_jtm', 'Biaya JTM', KB, 'rp'], ['biaya_jtr', 'Biaya JTR', KB, 'rp'], ['biaya_gardu', 'Biaya Gardu', KB, 'rp'],
+    ['b_gardu', 'Biaya Jasa + Hdw Gardu', KB, 'rp'], ['b_slo_jtm', 'Biaya SLO JTM', KB, 'rp'], ['b_slo_gardu', 'Biaya SLO Gardu', KB, 'rp'], ['b_slo_jtr', 'Biaya SLO JTR', KB, 'rp'], ['b_slo', 'Biaya SLO total', KB, 'rp'],
+    ['biaya_jtm', 'Biaya JTM (termasuk SLO JTM)', KB, 'rp'], ['biaya_jtr', 'Biaya JTR (termasuk SLO JTR)', KB, 'rp'], ['biaya_gardu', 'Biaya Gardu (termasuk SLO Gardu)', KB, 'rp'],
     ['b_total', 'Total (termasuk PPN 11%)', KB, 'rp'],
     ['status_survei', 'Status survei', 'Progres aplikasi', 't'], ['n_tiang', 'Jumlah tiang', 'Progres aplikasi', 'n'], ['n_rumah', 'Rumah tercatat', 'Progres aplikasi', 'n'],
     ['progres', 'Kelengkapan data (%)', 'Progres aplikasi', 'n'], ['n_catatan', 'Catatan wajib terbuka', 'Progres aplikasi', 'n'],
@@ -725,6 +725,7 @@ var Rules = (function () {
         var kode = String(it.k).trim(), q = Number(it.q) || 0, mt = kode.match(/^[CS](\d+-\d+)/);
         if (adalahBongkarTiang(kode)) return;
         var sg = /^(G\d|M8)/.test(kode) ? 'GARDU' : ((/^(CJ|SJ|MJ)/.test(kode) || g === 'JTR') ? 'JTR' : 'JTM');
+        if (mt) sg = Number(t.trafo_kva) > 0 ? 'GARDU' : (g === 'JTR' ? 'JTR' : 'JTM'); // tiang: bergardu → Gardu, memikul JTM → JTM, TR saja → JTR
         if (it.pindah) { var ep = info[kode]; if (ep && ep.h) seg[sg][2] += ep.h[2] * q; return; } // pindahan: jasa saja, tanpa material
         if (mt) {
           r[PETA_T[mt[1]] || 't_lain'] += q;
@@ -748,6 +749,7 @@ var Rules = (function () {
     r.b_mdu = Math.round(seg.JTM[0] + seg.JTR[0] + seg.GARDU[0]);
     r.b_jtm = Math.round(seg.JTM[1] + seg.JTM[2]); r.b_jtr = Math.round(seg.JTR[1] + seg.JTR[2]); r.b_gardu = Math.round(seg.GARDU[1] + seg.GARDU[2]);
     r.b_slo = Math.round((r.b_mdu + r.b_jtm + r.b_jtr + r.b_gardu) * slo);
+    ['JTM', 'JTR', 'GARDU'].forEach(function (k) { var sb = seg[k][0] + seg[k][1] + seg[k][2], kk = k.toLowerCase(); r['rab_' + kk] = Math.round(sb); r['rab_slo_' + kk] = Math.round(sb * slo); r['b_slo_' + kk] = r['rab_slo_' + kk]; });
     r.biaya_jtm = Math.round((seg.JTM[0] + seg.JTM[1] + seg.JTM[2]) * (1 + slo));
     r.biaya_jtr = Math.round((seg.JTR[0] + seg.JTR[1] + seg.JTR[2]) * (1 + slo));
     r.biaya_gardu = Math.round((seg.GARDU[0] + seg.GARDU[1] + seg.GARDU[2]) * (1 + slo));
@@ -781,7 +783,8 @@ var Rules = (function () {
   }
   /* rekap per UP3 seperti sheet Rekap Material UP3 */
   function rekapUP3(baris, saring) {
-    var KEY = ['jtm_kms', 'jtr_kms', 'gardu_kva', 'capel', 'b_mdu', 'b_jtm', 'b_jtr', 'b_gardu', 'b_slo', 'b_total', 'biaya_jtm', 'biaya_jtr', 'biaya_gardu',
+    var KEY = ['jtm_kms', 'jtr_kms', 'gardu_kva', 'capel', 'b_mdu', 'b_jtm', 'b_jtr', 'b_gardu', 'b_slo', 'b_slo_jtm', 'b_slo_jtr', 'b_slo_gardu', 'b_total', 'biaya_jtm', 'biaya_jtr', 'biaya_gardu',
+      'rab_jtm', 'rab_jtr', 'rab_gardu', 'rab_slo_jtm', 'rab_slo_jtr', 'rab_slo_gardu',
       'rab_mdu', 'rab_hdw', 'rab_jasa', 'rab_slo', 'rab_jumlah', 'rab_ppn', 'rab_total', 't14_350', 't12_350', 't12_200', 't9_200', 't_lain',
       'aaac_m', 'fco', 'la', 'tumpu', 'tarik', 'trafo1', 'trafo3', 'lvsb', 'nfa3_m', 'nfa2_m', 'nyy_m'];
     var daftar = UP3_JATENG.slice(), per = {};

@@ -644,3 +644,11 @@ body.mode-arsip .pilih-tahun{background:#fff4e0;color:#8a4b00}
 .kons-item.pindah b{color:#111}
 .lencana-pindah{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#eceff3;color:#33414c;font-size:11px;font-style:normal;font-weight:600}
 .geser-bongkar{box-shadow:6px 6px 0 -4px rgba(91,107,120,.6)}
+
+/* Rekap DJK */
+.tabel-djk td.angka,.tabel-djk th.angka{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tabel-djk th{white-space:nowrap}
+.tabel-djk td:first-child{color:var(--abu);width:36px}
+.tabel-djk tfoot td{font-weight:700;background:#eef3f8;border-top:2px solid #c9d6e3}
+.peringatan-djk{background:#fff4e0;color:#7a4300;border-radius:10px;padding:8px 10px;margin:6px 0}
+.tabel-djk td:nth-child(2){min-width:230px}

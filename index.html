@@ -24,6 +24,7 @@
     <button data-nav="rab"><svg viewBox="0 0 24 24"><path d="M5 2h14v20H5zM8 5v3h8V5zm0 6v2h2v-2zm3 0v2h2v-2zm3 0v2h2v-2zm-6 4v2h2v-2zm3 0v2h2v-2zm3 0v5h2v-5zm-6 4v2h5v-2z"/></svg>RAB</button>
     <button data-nav="hss"><svg viewBox="0 0 24 24"><path d="M3 5h18v3H3zM3 10.5h18v3H3zM3 16h18v3H3zM16 5.6h2v1.8h-2zm-4 5.5h2v1.8h-2zm4 5.5h2v1.8h-2z"/></svg>Harga Satuan</button>
     <button data-nav="laporan"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zM14 3.5V8h4.5zM8.5 12h9v1.6h-9zm0 3.4h9V17h-9zm0 3.4h6v1.6h-6z"/></svg>Laporan</button>
+    <button data-nav="djk"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zm2 2v3h14V5zm0 5v3h4v-3zm6 0v3h8v-3zm-6 5v4h4v-4zm6 0v4h8v-4z"/></svg>Rekap DJK</button>
     <button data-nav="tInfo"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>Info</button>
   </nav>
   <div class="side-user" id="sideUser"></div>
@@ -113,6 +114,7 @@
       <div class="aksi-atas">
         <button id="bLapMuat" class="btn sek">Muat ulang</button>
         <button id="bLapRekap" class="btn sek">Cetak rekap daftar</button>
+        <button id="bKeDjk" class="btn sek">Rekap DJK</button>
       </div>
     </div>
     <div class="saring" id="saringLap"></div>
@@ -122,6 +124,23 @@
   </section>
 </main>
 <div id="lapCetak" aria-hidden="true"></div>
+
+<main id="vDjk" class="view" hidden>
+  <section class="ringkas" id="ringkasDjk" aria-label="Ringkasan rekap DJK"></section>
+  <section class="panel-tabel lebar">
+    <div class="tabel-kepala">
+      <div><h2>Rekap data DJK</h2><span class="kecil" id="infoDjk"></span></div>
+      <div class="aksi-atas">
+        <button id="bDjkMuat" class="btn sek">Muat ulang</button>
+        <button id="bDjkUnduh" class="btn">Unduh Rekap DJK (.xlsx)</button>
+      </div>
+    </div>
+    <div class="saring" id="saringDjk"></div>
+    <p class="kecil" id="catatanDjk">Format kolom mengikuti berkas RAB Gambar Review DJK APBN. Biaya dipisah per bagian: tiang bergardu masuk Gardu, tiang JTM (termasuk JTM + JTR underbuilt) masuk JTM, tiang TR saja masuk JTR. RAB per bagian sebelum PPN dan tanpa SLO; SLO dibagi JTM, JTR, Gardu sebanding biaya bagian; Biaya Fisik = RAB bagian + SLO bagian + PPN 11%.</p>
+    <div id="isiDjk" class="tabel-wadah gulir"></div>
+    <div class="halaman" id="halDjk"></div>
+  </section>
+</main>
 
 <main id="vRab" class="view" hidden>
   <section class="ringkas" id="ringkasRab" aria-label="Ringkasan RAB"></section>
@@ -213,6 +232,7 @@
 <script src="rab-peta.js"></script>
 <script src="rab-model.js"></script>
 <script src="rab.js"></script>
+<script src="djk.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
