@@ -61,8 +61,10 @@
       latar.querySelector('button').focus();
     });
   }
+  var tanyaPilihan = pilihan; // dipakai di tempat yang punya variabel lokal bernama 'pilihan'
   function dalamPratinjau() { try { return window.self !== window.top; } catch (e) { return true; } }
   function show(v) {
+    if (v !== 'vLok' && !$('vLok').hidden) Sync.kirimSegera(); // keluar dari lokasi: kirim perubahan yang belum terkirim
     ['vLogin', 'vHome', 'vLok', 'vRekap', 'vLaporan', 'vDjk', 'vRab', 'vHss'].forEach(function (x) { $(x).hidden = x !== v; });
     $('bBack').hidden = ['vLok', 'vRekap', 'vLaporan', 'vDjk', 'vRab', 'vHss'].indexOf(v) < 0;
     $('bInfoLok').hidden = v !== 'vLok';
@@ -149,8 +151,9 @@
     if (!s.online) { b.textContent = 'Luring' + (s.menunggu ? ' · ' + s.menunggu + ' antre' : ''); b.classList.add('warn'); return; }
     if (s.kedaluwarsa) { b.textContent = 'Login ulang' + (s.menunggu ? ' · ' + s.menunggu + ' antre' : ''); b.classList.add('warn'); return; }
     if (s.sedang) { b.textContent = 'Mengirim...'; return; }
-    if (s.error) { b.textContent = 'Gagal kirim'; b.classList.add('warn'); return; }
+    if (s.error) { b.textContent = 'Gagal kirim' + (s.menunggu ? ' · ' + s.menunggu + ' antre' : ''); b.classList.add('warn'); return; }
     b.textContent = s.menunggu ? s.menunggu + ' menunggu' : 'Tersinkron';
+    b.title = s.terakhir ? 'Terakhir terkirim ' + new Date(s.terakhir).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
     if (s.menunggu) b.classList.add('warn');
   }
   Sync.onStatus(tampilStatus);
@@ -163,7 +166,7 @@
       return;
     }
     if (!s.online) { toast('Tidak ada sinyal. ' + (s.menunggu ? s.menunggu + ' data tersimpan aman dan dikirim otomatis saat sinyal kembali.' : 'Semua data tersimpan di perangkat.')); return; }
-    if (s.error) toast('Kesalahan terakhir: ' + s.error);
+    if (s.error) toast('Kesalahan terakhir: ' + s.error + (s.berikut ? ' Dicoba lagi otomatis pukul ' + new Date(s.berikut).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + '.' : ''));
     Sync.kirim();
   });
 
@@ -326,11 +329,26 @@
       return { baris: h.baris.filter(sesuaiTahun), semua: h.baris, lokal: h.lokal, server: h.server };
     });
   }
+  /* v1.8: ringkasan + biaya RAB tiap lokasi di perangkat diingat selama isinya dan harga tidak berubah,
+     jadi membuka Beranda/Rekap/Laporan berulang kali tidak menghitung ulang semua lokasi */
+  var CACHE_RINGKAS = {};
+  function kunciRingkas(d) {
+    var m = 0, n = 0;
+    ['tiang', 'gawang', 'rumah'].forEach(function (k) { (d[k] || []).forEach(function (o) { n++; var w = Rules.waktu(o.updated_at); if (w > m) m = w; }); });
+    return [d.lokasi.updated_at, d.lokasi.server_rev, d.lokasi.status, m, n, JSON.stringify(RAB.hss && RAB.hss.hss_tahun), JSON.stringify(RAB.idn[d.lokasi.id] || null), Object.keys(RAB.itemVersi).join(','), !!RAB.harga].join('|');
+  }
+  function ringkasDoc(d) {
+    var k = kunciRingkas(d), c = CACHE_RINGKAS[d.lokasi.id];
+    if (!c || c.k !== k) { c = CACHE_RINGKAS[d.lokasi.id] = { k: k, r: Rules.ringkasLokasi(d, MASTER) }; }
+    return Object.assign({}, c.r);
+  }
+  /* baris server (rekapLokasi) dipakai ulang 60 detik saat berpindah menu; tombol Muat ulang dan kiriman baru memaksa ambil lagi */
+  var CACHE_SERVER = { t: 0, sv: null };
   function muatBarisSemua() {
     return semuaDoc().then(function (lokal) {
       var baris = [], peta = {};
       lokal.forEach(function (d) {
-        var r = Rules.ringkasLokasi(d, MASTER);
+        var r = ringkasDoc(d);
         r._lokal = true; r._revLokal = Number(d.lokasi.server_rev) || 0; r.updated_at = d.lokasi.updated_at;
         if (r.termasuk_ppn) { r._biaya = {}; KUNCI_BIAYA.forEach(function (k) { r._biaya[k] = r[k]; }); }
         baris.push(r); peta[r.lokasi_id] = r;
@@ -339,7 +357,10 @@
       if (Sync.modeDemo() || !navigator.onLine || !Sync.sesi() || Sync.sesi().kedaluwarsa) return hasil;
       // sinyal lemah: tampilkan data perangkat dulu (maks. 5 detik menunggu), data server menyusul
       var terlambat = false;
-      var dariServer = Sync.api('rekapLokasi', {}).then(function (sv) {
+      var st = Sync.status(), segar = CACHE_SERVER.sv && !S.paksaMuat && Date.now() - CACHE_SERVER.t < 60000 && (st.terakhir || 0) < CACHE_SERVER.t;
+      S.paksaMuat = false;
+      var minta = segar ? Promise.resolve(JSON.parse(JSON.stringify(CACHE_SERVER.sv))) : Sync.api('rekapLokasi', {}).then(function (sv) { CACHE_SERVER = { t: Date.now(), sv: sv }; return JSON.parse(JSON.stringify(sv || [])); });
+      var dariServer = minta.then(function (sv) {
         hasil.server = true;
         (sv || []).forEach(function (x) {
           var l = peta[x.lokasi_id];
@@ -385,7 +406,7 @@
     if (ses) sp.appendChild(el('div', {}, [el('b', { text: 'Halo, ' + ses.nama }), el('span', { class: 'kecil', text: (ses.peran || '') + ' · ' + (ses.email || '') })]));
     muatBaris().then(function (h) {
       S.baris = h.baris;
-      ringkasan(h.baris); tabelLokasi(); heroHp(h.baris);
+      ringkasan(h.baris); tabelLokasi(); heroHp(h.baris); tugasBeranda(h.baris);
       // lokasi yang sudah diubah perangkat lain: ambil dan gabungkan, lalu segarkan
       var basi = h.baris.filter(function (r) { return r._lokal && (Number(r.server_rev) || 0) > (r._revLokal || 0); });
       if (basi.length) basi.reduce(function (p, r) { return p.then(function () { return tarikServer(r.lokasi_id, true); }); }, Promise.resolve())
@@ -396,6 +417,64 @@
       });
     });
     Sync.hitungAntrean().then(function () { tampilStatus(Sync.status()); });
+  }
+  function panduanSurvei() {
+    var langkah = [
+      ['Tambah lokasi', 'Ketik nama dusun lalu pilih dari daftar usulan; desa, kecamatan, kabupaten, ULP, UP3 terisi otomatis. Bila muncul peringatan lokasi sudah ada, buka lokasi itu, jangan membuat baru.'],
+      ['Simpan peta sebelum ke lapangan', 'Saat masih ada sinyal, buka lokasi lalu tekan tombol panah bawah di peta. Peta jalan dan citra satelit di sekitar lokasi tersimpan untuk dipakai tanpa sinyal.'],
+      ['Tandai tiang', 'Pilih jenis ruas (JTM, JTR, atau UB), berdiri di titik tiang, tekan "Tandai tiang di sini" dan tunggu GPS terkunci. Di bawah pohon/atap rapat bisa memakai mode Plot lalu mengetuk peta.'],
+      ['Gawang dan cabang', 'Tiang baru tersambung ke tiang induk (tertulis di "Induk"). Untuk mulai cabang, ketuk tiang asal lalu "Jadikan induk".'],
+      ['Periksa tiang', 'Ketuk tiang untuk melihat saran konstruksi, mengambil foto, dan menulis catatan. Saran yang diganti wajib diberi alasan.'],
+      ['Rumah calon pelanggan', 'Pilih "Rumah" di atas peta lalu tandai seperti tiang. Jarak ke tiang terdekat dihitung otomatis.'],
+      ['Tanpa sinyal', 'Tetap bekerja seperti biasa. Data dan foto tersimpan di HP dan dikirim otomatis saat sinyal ada. Tombol di kanan atas menunjukkan berapa yang masih menunggu.'],
+      ['Selesai', 'Buka Info lokasi lalu "Tandai survei selesai". Bila lokasi dikembalikan pemeriksa, catatan perbaikannya muncul di beranda.']
+    ];
+    var isi = el('div', { class: 'form panduan' }, [el('h2', { text: 'Panduan singkat survei' })]);
+    var ol = el('ol'); langkah.forEach(function (x) { ol.appendChild(el('li', {}, [el('b', { text: x[0] }), el('span', { text: x[1] })])); });
+    isi.appendChild(ol);
+    isi.appendChild(el('p', { class: 'kecil', text: 'Simbol peta: merah = baru, hitam = eksisting, bersilang = dibongkar, kotak = tiang gardu. Angka di garis = panjang gawang (m), tampil saat peta diperbesar.' }));
+    isi.appendChild(el('div', { class: 'aksi' }, [el('button', { class: 'btn', type: 'button', text: 'Tutup', onclick: tutupSheet })]));
+    bukaSheet(isi);
+  }
+  /* ---------- kartu tugas per peran + kegiatan hari ini di perangkat (v1.8) ---------- */
+  function tugasBeranda(baris) {
+    var box = $('tugas'); if (!box) return; box.innerHTML = '';
+    var per = Sync.modeDemo() ? 'ADMIN' : peranSaya(), daftar = [], judul = '', kosong = '';
+    if (per === 'SURVEYOR') { judul = 'Perlu diperbaiki'; kosong = 'Tidak ada lokasi yang dikembalikan.'; daftar = baris.filter(function (r) { return r.status_survei === 'DIKEMBALIKAN' && milikSaya(r); }); }
+    else if (per === 'DRAFTER') { judul = 'Menunggu digambar'; kosong = 'Tidak ada lokasi survei selesai yang menunggu digambar.'; daftar = baris.filter(function (r) { return r.status_survei === 'SURVEI_SELESAI'; }); }
+    else if (per) { judul = 'Menunggu pemeriksaan'; kosong = 'Tidak ada lokasi yang menunggu diperiksa.'; daftar = baris.filter(function (r) { return r.status_survei === 'DIGAMBAR' || r.status_survei === 'DIPERIKSA'; }); }
+    var kartu = el('div', { class: 'tugas-kartu' + (daftar.length ? ' ada' : '') }, [el('div', { class: 'tugas-judul' }, [el('b', { text: judul }), el('span', { class: 'badge', text: String(daftar.length) })])]);
+    if (!daftar.length) kartu.appendChild(el('span', { class: 'kecil', text: kosong }));
+    daftar.slice(0, 5).forEach(function (r) {
+      kartu.appendChild(el('button', { class: 'tugas-item', type: 'button', onclick: function () { bukaLokasi(r.lokasi_id, 'tInfo'); } }, [
+        el('b', { text: (r.nama || r.dusun || r.lokasi_id) + (r.desa ? ' · ' + r.desa : '') }),
+        el('span', { class: 'kecil', text: [STATUS[r.status_survei] || r.status_survei, r.up3, r.status_oleh ? 'oleh ' + r.status_oleh : ''].filter(Boolean).join(' · ') }),
+        r.status_survei === 'DIKEMBALIKAN' && r.catatan_status ? el('span', { class: 'tugas-catatan', text: r.catatan_status }) : null]));
+    });
+    if (daftar.length > 5) kartu.appendChild(el('span', { class: 'kecil', text: 'dan ' + (daftar.length - 5) + ' lokasi lain (lihat tabel Data lokasi).' }));
+    box.appendChild(kartu);
+    // kegiatan hari ini dan keadaan perangkat
+    var hari = el('div', { class: 'tugas-kartu' }, [el('div', { class: 'tugas-judul' }, [el('b', { text: 'Hari ini di perangkat ini' })])]), isi = el('div', { class: 'tugas-angka' });
+    hari.appendChild(isi); box.appendChild(hari);
+    hari.appendChild(el('button', { class: 'btn sek kecil-btn', type: 'button', text: 'Panduan singkat survei', onclick: panduanSurvei }));
+    var awalHari = new Date(); awalHari.setHours(0, 0, 0, 0); var t0 = awalHari.getTime();
+    Promise.all([DB.all('docs'), DB.get('meta', 'antreanFoto'), DB.cari ? DB.cari('foto', function (f) { return f && f.gagal && !f.drive_id; }) : Promise.resolve([]), Sync.ruang()]).then(function (x) {
+      var tg = 0, rm = 0;
+      (x[0] || []).forEach(function (d) {
+        (d.tiang || []).forEach(function (t) { if (!t.dihapus && Rules.waktu(t.created_at) >= t0) tg++; });
+        (d.rumah || []).forEach(function (r) { if (!r.dihapus && Rules.waktu(r.created_at) >= t0) rm++; });
+      });
+      var antre = (x[1] || []).length, gagal = (x[2] || []).length, rg = x[3];
+      [['Tiang ditandai', tg], ['Rumah ditandai', rm], ['Foto belum terkirim', antre]].forEach(function (a) {
+        isi.appendChild(el('div', {}, [el('b', { text: fmt(a[1], 0) }), el('span', { text: a[0] })]));
+      });
+      if (gagal) hari.appendChild(el('div', { class: 'kecil peringatan-djk' }, [el('span', { text: gagal + ' foto ditolak server saat dikirim (' + ((x[2][0] || {}).v || {}).galat + '). Foto tetap aman di perangkat. ' }),
+        el('button', { class: 'btn sek kecil-btn', type: 'button', text: 'Coba kirim lagi', onclick: function () { Sync.kirimUlangFotoGagal().then(function (n) { toast(n + ' foto dimasukkan lagi ke antrean kirim.'); beranda(); }); } })]));
+      if (rg && rg.kuota) {
+        var sisa = rg.kuota - rg.pakai, penuh = rg.pakai / rg.kuota > 0.8 || sisa < 300 * 1048576;
+        hari.appendChild(el('span', { class: 'kecil' + (penuh ? ' peringatan-djk' : ''), text: 'Penyimpanan aplikasi: ' + fmt(rg.pakai / 1048576, 0) + ' MB terpakai' + (penuh ? '. Ruang hampir penuh: kirim data saat ada sinyal agar foto yang sudah di Drive diperkecil, dan kosongkan galeri/aplikasi lain.' : ', sisa cukup.') }));
+      }
+    });
   }
   /* kartu sapaan versi HP: donat progres survei + ringkasan singkat */
   function heroHp(baris) {
@@ -478,7 +557,7 @@
       saringLaporan(); isiLaporan();
     });
   }
-  $('bLapMuat').addEventListener('click', halamanLaporan);
+  $('bLapMuat').addEventListener('click', function () { S.paksaMuat = true; halamanLaporan(); });
   $('bLapRekap').addEventListener('click', function () { cetakRekapDaftar(barisLaporan()); });
   function barisLaporan() {
     var dasar = (S.baris || []).filter(function (r) { return !hanyaMilikSendiri() || milikSaya(r); });
@@ -756,7 +835,7 @@
       tampilRekap();
     });
   });
-  $('bRekapMuat').addEventListener('click', halamanRekap);
+  $('bRekapMuat').addEventListener('click', function () { S.paksaMuat = true; halamanRekap(); });
   $('bRekapXlsx').addEventListener('click', function () {
     if (dalamPratinjau()) { toast('Unduhan tidak tersedia di pratinjau ini. Di aplikasi terpasang tombol ini menyimpan berkas .xlsx.'); return; }
     var b = barisRekap();
@@ -925,7 +1004,7 @@
       saringDjk(); isiDjk();
     });
   }
-  $('bDjkMuat').addEventListener('click', halamanDjk);
+  $('bDjkMuat').addEventListener('click', function () { S.paksaMuat = true; halamanDjk(); });
   $('bKeDjk').addEventListener('click', halamanDjk);
   function barisDjk() {
     var dasar = (S.baris || []).filter(function (r) { return !hanyaMilikSendiri() || milikSaya(r); });
@@ -1231,10 +1310,23 @@
         if (pilihan.tahun) v.tahun = pilihan.tahun;
         if (pilihan.lat !== '' && pilihan.lon !== '') { v.lat_usulan = pilihan.lat; v.lon_usulan = pilihan.lon; }
       }
+      // v1.8: cegah lokasi ganda (dua petugas membuat dusun yang sama): cocokkan kode desa/desa + dusun dengan data yang ada
+      var norm = function (x) { return String(x || '').toUpperCase().replace(/\b(DUSUN|DUKUH|DSN\.?|DK\.?)\b/g, '').replace(/[^A-Z0-9]/g, ''); };
+      var kembar = (S.baris || []).filter(function (r) {
+        var thR = Number(r.tahun_program || Rules.tahunProgram(r)); if (thR && thR !== Number(thBaru)) return false;
+        var samaDusun = norm(r.dusun || r.nama) === norm(v.dusun) && norm(v.dusun) !== '';
+        var samaDesa = v.kode_desa && r.kode_desa ? String(r.kode_desa) === String(v.kode_desa) : norm(r.desa) === norm(v.desa);
+        return samaDusun && samaDesa;
+      })[0];
+      (kembar ? tanyaPilihan('Lokasi ' + (kembar.nama || kembar.dusun) + ', Desa ' + (kembar.desa || '-') + ' sudah ada' + (kembar.dibuat_oleh ? ' (dibuat ' + kembar.dibuat_oleh + ')' : '') + ', status ' + (STATUS[kembar.status_survei] || 'draf') + '. Buat lokasi baru yang sama bisa menggandakan pekerjaan.',
+        [['buka', 'Buka lokasi yang ada'], ['buat', 'Tetap buat baru']]) : Promise.resolve('buat')).then(function (pil) {
+        if (pil === 'buka') { tutupSheet(); bukaLokasi(kembar.lokasi_id); return; }
+        if (pil !== 'buat') return;
       var d = lokasiKosong(v);
       simpan(d).then(function () {
         if (pilihan && USULAN.data) { pilihan.lokasi = { id: d.lokasi.id, nama: d.lokasi.nama, tahun_program: thBaru }; DB.put('meta', 'usulan', USULAN.data); }
         tutupSheet(); bukaLokasi(d.lokasi.id);
+      });
       });
     });
     bukaSheet(f);
@@ -1298,7 +1390,9 @@
   /* ambil versi server lalu gabungkan dengan data di perangkat (per tiang/gawang/rumah, yang terbaru menang) */
   function tarikServer(id, diam) {
     if (Sync.modeDemo() || !navigator.onLine || !Sync.sesi()) return Promise.resolve(null);
-    return Sync.ambilLokasi(id).then(function (sv) { return terimaDocServer(id, sv, diam); })
+    // tarik diam (berkala): kirim revisi yang dipegang; server menjawab singkat bila tidak ada perubahan
+    var rev = diam && S.doc && S.doc.lokasi.id === id ? Number(S.doc.lokasi.server_rev) || 0 : 0;
+    return Sync.ambilLokasi(id, rev).then(function (sv) { return sv && sv.sama ? null : terimaDocServer(id, sv, diam); })
       .catch(function (e) { if (!diam) toast('Belum bisa mengambil data server: ' + e.message); return null; });
   }
   function terimaDocServer(id, sv, diam) {
@@ -1322,8 +1416,11 @@
   }
   Sync.padaDocServer = terimaDocServer;
   function tarikBerkala() { if (S.doc && document.visibilityState === 'visible') tarikServer(S.doc.lokasi.id, true); }
-  setInterval(tarikBerkala, 60000);
+  setInterval(tarikBerkala, 90000);
   document.addEventListener('visibilitychange', tarikBerkala);
+  // aplikasi ditinggal (pindah aplikasi, layar mati, ditutup): kirim yang belum terkirim selagi masih bisa
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') Sync.kirimSegera(); });
+  window.addEventListener('pagehide', function () { Sync.kirimSegera(); });
   function bukaLokasi(id, tabAwal) {
     DB.get('docs', id).then(function (d) {
       if (d) return d;
@@ -1339,12 +1436,15 @@
       if (akhir && akhir.posisi !== 'AKHIR') S.induk = akhir.id; else if (cabang) S.induk = cabang.id;
       show('vLok'); judulLokasi(); pilihTab('tPeta'); S.infoUbin = false;
       tandaPetaLuring().then(function (r) {
-        if (!r && navigator.onLine && d.tiang.some(function (t) { return !t.dihapus; })) setTimeout(function () { toast('Simpan peta area ini agar tetap tampil tanpa sinyal?', { label: 'Simpan peta', fn: function () { $('bPetaLuring').click(); }, lama: 9000 }); }, 1500);
+        var kTip = 'lisdes_tip_luring_' + id, hariIni = new Date().toISOString().slice(0, 10), sudahTip = false;
+        try { sudahTip = localStorage.getItem(kTip) === hariIni; localStorage.setItem(kTip, hariIni); } catch (e) { /* abaikan */ }
+        if (!r && !sudahTip && navigator.onLine && d.tiang.some(function (t) { return !t.dihapus; })) setTimeout(function () { toast('Simpan peta area ini agar tetap tampil tanpa sinyal?', { label: 'Simpan peta', fn: function () { $('bPetaLuring').click(); }, lama: 9000 }); }, 1500);
       });
       setTimeout(function () { siapkanPeta(); gambar(true); if (tabAwal) pilihTab(tabAwal); }, 30);
     }).catch(function (e) { toast('Tidak bisa membuka lokasi: ' + e.message); });
   }
   function judulLokasi() {
+    if (!S.doc) return;
     var l = S.doc.lokasi;
     $('hJudul').textContent = l.nama || l.dusun || 'Lokasi';
     $('hSub').textContent = [l.desa, STATUS[l.status], 'Program ' + Rules.tahunProgram(l) + (adalahArsip(Rules.tahunProgram(l)) ? ' (arsip' + (arsipTerkunci(l) ? ', hanya lihat)' : ')') : '')].filter(Boolean).join(' · ');
@@ -1393,6 +1493,9 @@
     if (S.peta) { S.peta.invalidateSize(); return; }
     if (typeof L === 'undefined') { $('peta').textContent = 'Pustaka peta belum termuat. Buka sekali saat ada sinyal agar tersimpan untuk luring.'; return; }
     S.peta = L.map('peta', { zoomControl: false, attributionControl: true }).setView(CONFIG.PETA_AWAL, 16);
+    // label jarak gawang hanya pada perbesaran dekat supaya tidak menimpa nomor tiang (v1.8)
+    var aturLabel = function () { $('peta').classList.toggle('peta-jauh', S.peta.getZoom() < 18); };
+    S.peta.on('zoomend', aturLabel); aturLabel();
     // crossOrigin: ubin yang tersimpan saat survei bisa dipakai lagi untuk peta dasar lembar gambar tanpa sinyal
     // maxNativeZoom 18: zoom lebih dekat memakai ubin zoom 18 yang diperbesar, sehingga peta luring tetap tampil
     var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 18, crossOrigin: true, attribution: '&copy; OpenStreetMap' });
@@ -2112,7 +2215,7 @@
       DB.get('foto', fid).then(function (x) {
         if (!x || !x.blob) return;
         var src = URL.createObjectURL(x.blob), m = x.meta || {};
-        foto.appendChild(el('a', { href: src, target: '_blank', rel: 'noopener', class: 'foto-item', title: 'Buka foto ukuran penuh' }, [
+        foto.appendChild(el('a', { href: x.kecil && x.url ? x.url : src, target: '_blank', rel: 'noopener', class: 'foto-item', title: x.kecil && x.url ? 'Buka foto ukuran penuh di Drive' : 'Buka foto' }, [
           el('img', { src: src, alt: 'Foto ' + t.no }),
           el('span', { text: (m.jam || '') + (x.drive_id ? ' · di Drive' : (Sync.modeDemo() ? '' : ' · antre')) })
         ]));
@@ -2358,7 +2461,7 @@
       DB.get('foto', fid).then(function (x) {
         if (!x || !x.blob) return;
         var src = URL.createObjectURL(x.blob), m = x.meta || {};
-        foto.appendChild(el('a', { href: src, target: '_blank', rel: 'noopener', class: 'foto-item' }, [el('img', { src: src, alt: 'Foto rumah ' + r.no }), el('span', { text: m.jam || '' })]));
+        foto.appendChild(el('a', { href: x.kecil && x.url ? x.url : src, target: '_blank', rel: 'noopener', class: 'foto-item' }, [el('img', { src: src, alt: 'Foto rumah ' + r.no }), el('span', { text: (m.jam || '') + (x.drive_id ? ' · di Drive' : (Sync.modeDemo() ? '' : ' · antre')) })]));
       });
     });
     f.appendChild(foto);
@@ -2632,7 +2735,8 @@
       var bin = atob(r.data), buf = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
       var rec = Object.assign({}, x || {}, { id: fid, blob: new Blob([buf], { type: r.mime || 'image/jpeg' }), meta: Object.assign({}, r.meta || {}, (x && x.meta) || {}), dariServer: true });
-      return DB.put('foto', fid, rec).then(function () { return rec; });
+      // foto dari server disimpan versi kecil saja (ukuran penuh tetap di Drive)
+      return Sync.perkecilFoto(rec.blob).then(function (k) { if (k) rec.blob = k; rec.kecil = true; rec.drive_id = rec.drive_id || r.drive_id || 'server'; return DB.put('foto', fid, rec); }).then(function () { return rec; });
     }, function () { return x || null; });
   }
   function fotoKecil(fid) {
@@ -2675,6 +2779,47 @@
     return '﻿' + out.map(function (r) { return r.map(q).join(';'); }).join('\r\n');
   }
 
+  /* ---------- alur pemeriksaan (v1.8): drafter menandai sudah digambar, verifikator memeriksa/menyetujui atau
+     mengembalikan dengan catatan wajib. Riwayat perubahan status dicatat server di tab RiwayatStatus. ---------- */
+  var BOLEH_STATUS = {
+    DIGAMBAR: { dari: ['SURVEI_SELESAI'], peran: ['ADMIN', 'DRAFTER', 'VERIFIKATOR', 'MANAGER'], label: 'Tandai sudah digambar' },
+    DIPERIKSA: { dari: ['DIGAMBAR'], peran: ['ADMIN', 'VERIFIKATOR', 'MANAGER'], label: 'Tandai sudah diperiksa' },
+    DISETUJUI: { dari: ['DIPERIKSA'], peran: ['ADMIN', 'VERIFIKATOR', 'MANAGER'], label: 'Setujui' },
+    DIKEMBALIKAN: { dari: ['SURVEI_SELESAI', 'DIGAMBAR', 'DIPERIKSA'], peran: ['ADMIN', 'DRAFTER', 'VERIFIKATOR', 'MANAGER'], label: 'Kembalikan ke surveyor' }
+  };
+  function gantiStatus(l, ke, catatan) {
+    var ses = Sync.sesi() || {};
+    l.status = ke; l.status_oleh = ses.nama || ses.email || ''; l.status_at = Date.now();
+    if (ke === 'DIKEMBALIKAN') l.catatan_status = catatan;
+    return simpan(S.doc).then(function () { judulLokasi(); info(); Sync.kirimSegera(); toast('Status: ' + STATUS[ke] + '.'); });
+  }
+  function panelPemeriksaan(f, l) {
+    var per = Sync.modeDemo() ? 'ADMIN' : peranSaya();
+    var tombol = Object.keys(BOLEH_STATUS).filter(function (ke) { var a = BOLEH_STATUS[ke]; return a.dari.indexOf(l.status) >= 0 && a.peran.indexOf(per) >= 0; });
+    if (!tombol.length) return;
+    f.appendChild(el('h3', { text: 'Pemeriksaan' }));
+    f.appendChild(el('div', { class: 'aksi' }, tombol.map(function (ke) {
+      return el('button', { class: ke === 'DIKEMBALIKAN' ? 'btn bahaya' : 'btn', type: 'button', text: BOLEH_STATUS[ke].label, onclick: function () {
+        if (ke !== 'DIKEMBALIKAN') { gantiStatus(l, ke); return; }
+        mintaCatatan('Kembalikan lokasi ' + (l.dusun || l.nama || '') + ' ke surveyor. Tuliskan apa yang harus diperbaiki (wajib), misal tiang yang perlu dicek ulang.').then(function (c) {
+          if (c === null) return;
+          if (c.length < 5) { toast('Catatan pengembalian wajib diisi (minimal 5 huruf).'); return; }
+          gantiStatus(l, 'DIKEMBALIKAN', c);
+        });
+      } });
+    })));
+  }
+  function mintaCatatan(judul) {
+    return new Promise(function (ok) {
+      var inp = el('textarea', { rows: 4, maxlength: 500 }), latar;
+      function tutup(v) { latar.remove(); ok(v); }
+      latar = el('div', { class: 'tanya', role: 'dialog', 'aria-modal': 'true' }, [el('div', { class: 'tanya-isi form' }, [
+        el('p', { text: judul }), el('label', {}, ['Catatan', inp]),
+        el('div', { class: 'aksi' }, [el('button', { class: 'btn', type: 'button', text: 'Kirim', onclick: function () { tutup(inp.value.trim()); } }), el('button', { class: 'btn sek', type: 'button', text: 'Batal', onclick: function () { tutup(null); } })])])]);
+      document.body.appendChild(latar); inp.focus();
+    });
+  }
+
   /* ---------- info lokasi ---------- */
   function info() {
     var f = $('fInfo'); f.innerHTML = ''; var l = S.doc.lokasi, dis = kunci();
@@ -2689,6 +2834,8 @@
     ]));
     /* data administrasi untuk Rekap Lokasi (format Data Lokasi UP2K); drafter/admin tetap bisa mengisi saat terkunci */
     var disA = kunci() && !bolehKoreksi();
+    // surveyor: isian kantor (status realisasi, anggaran, vendor, penyedia, No. KR/PK) tidak ditampilkan
+    var lapangan = peranSaya() === 'SURVEYOR' && !Sync.modeDemo();
     f.appendChild(el('h3', { text: 'Data administrasi (Rekap Lokasi)' }));
     var dl = el('datalist', { id: 'dlUP3' }); Rules.UP3_JATENG.forEach(function (u) { dl.appendChild(el('option', { value: u })); }); f.appendChild(dl);
     var dlT = el('datalist', { id: 'dlTahap' }); ['TAHAP 1', 'TAHAP 2', 'TAHAP 3-1', 'TAHAP 3-2', 'TAHAP 3-3', 'TAHAP 3 Replacement', 'TAHAP 4', 'TAHAP 4 Replacement'].forEach(function (u) { dlT.appendChild(el('option', { value: u })); }); f.appendChild(dlT);
@@ -2721,26 +2868,27 @@
     daftarTahun().slice().sort().forEach(function (t) { selTh.appendChild(el('option', { value: String(t), text: 'Program ' + t + (adalahArsip(t) ? ' (arsip)' : ''), selected: t === thL })); });
     f.appendChild(el('label', {}, ['Tahun program', selTh]));
     if (arsipTerkunci(l)) f.appendChild(el('p', { class: 'pita-arsip', text: 'Lokasi program ' + thL + ' sudah diarsipkan. Data bisa dilihat, dicetak, dan diunduh; perubahan hanya oleh admin.' }));
-    f.appendChild(el('div', { class: 'baris2' }, [
+    if (!lapangan) f.appendChild(el('div', { class: 'baris2' }, [
       el('label', {}, ['Status realisasi', opsi(el('select', { disabled: disA, onchange: function () { ubah('status_realisasi', this.value); } }), l.status_realisasi || '', [['', '-'], ['Belum Realisasi', 'Belum Realisasi'], ['Proses Konstruksi', 'Proses Konstruksi'], ['Sudah Realisasi', 'Sudah Realisasi'], ['Batal', 'Batal']])]),
       el('label', {}, ['Sumber anggaran', opsi(el('select', { disabled: disA, onchange: function () { ubah('anggaran', this.value); } }), l.anggaran || '', [['', '-'], ['APBN', 'APBN'], ['PMN', 'PMN'], ['APLN', 'APLN'], ['Lainnya', 'Lainnya']])])
     ]));
     f.appendChild(el('div', { class: 'baris2' }, [isian('kode_desa', 'Kode desa', { attr: { placeholder: '33.25.05.2012' } }), isian('provinsi', 'Provinsi', { attr: { placeholder: 'Jawa Tengah' } })]));
     f.appendChild(el('div', { class: 'baris2' }, [isian('penyulang', 'Nama penyulang'), isian('gi', 'Dari GI/KIT')]));
     f.appendChild(el('div', { class: 'baris2' }, [isian('jarak_eks_kms', 'Jarak dari jaringan eksisting (kms)', { angka: true, attr: { type: 'number', step: '0.001' } }), isian('capel_manual', 'Calon pelanggan (bila beda dari rumah tercatat)', { angka: true, attr: { type: 'number', min: '0' } })]));
-    f.appendChild(el('div', { class: 'baris2' }, [isian('vendor', 'Vendor TIBET'), isian('penyedia', 'Penyedia jasa')]));
-    f.appendChild(isian('no_kr', 'No. KR/PK'));
+    if (!lapangan) { f.appendChild(el('div', { class: 'baris2' }, [isian('vendor', 'Vendor TIBET'), isian('penyedia', 'Penyedia jasa')])); f.appendChild(isian('no_kr', 'No. KR/PK')); }
     f.appendChild(isian('keterangan', 'Keterangan', { area: true, attr: { rows: 2 } }));
-    f.appendChild(el('p', { class: 'kecil', text: 'Status: ' + (STATUS[l.status] || l.status) + (l.disinkron_at ? ' · terakhir dikirim ' + new Date(l.disinkron_at).toLocaleString('id-ID') : '') }));
+    f.appendChild(el('p', { class: 'kecil', text: 'Status: ' + (STATUS[l.status] || l.status) + (l.status_oleh ? ' · oleh ' + l.status_oleh : '') + (l.status_at ? ' · ' + new Date(l.status_at).toLocaleString('id-ID') : '') + (l.disinkron_at ? ' · terakhir dikirim ' + new Date(l.disinkron_at).toLocaleString('id-ID') : '') }));
+    if (l.status === 'DIKEMBALIKAN' && l.catatan_status) f.appendChild(el('div', { class: 'kotak-kembali' }, [el('b', { text: 'Perlu diperbaiki' + (l.status_oleh ? ' (dari ' + l.status_oleh + ')' : '') }), el('span', { text: l.catatan_status })]));
+    panelPemeriksaan(f, l);
     f.appendChild(el('div', { class: 'aksi' }, [
       l.status === 'DRAF' || l.status === 'DIKEMBALIKAN'
         ? el('button', { class: 'btn', type: 'button', text: 'Tandai survei selesai', onclick: function () {
           var err = Rules.validasi(S.doc, MASTER).filter(function (v) { return v.lv === 'err'; });
           (err.length ? tanya(err.length + ' catatan wajib belum beres. Tetap kunci survei?', 'Kunci') : Promise.resolve(true)).then(function (v) {
-            if (v) { ubah('status', 'SURVEI_SELESAI'); info(); }
+            if (v) { ubah('status', 'SURVEI_SELESAI'); info(); setTimeout(Sync.kirimSegera, 500); }
           });
         } })
-        : el('button', { class: 'btn sek', type: 'button', text: 'Buka kunci (kembali ke draf)', onclick: function () { ubah('status', 'DRAF'); info(); } }),
+        : (peranSaya() !== 'SURVEYOR' || Sync.modeDemo() ? el('button', { class: 'btn sek', type: 'button', text: 'Buka kunci (kembali ke draf)', onclick: function () { ubah('status', 'DRAF'); info(); } }) : null),
       bolehHapusLokasi({ lokasi_id: l.id, dibuat_oleh: l.dibuat_oleh, status_survei: l.status, server_rev: l.server_rev, _lokal: true }) ? el('button', { class: 'btn bahaya', type: 'button', text: 'Hapus lokasi', onclick: function () {
         hapusLokasi({ lokasi_id: l.id, nama: l.nama || l.dusun, desa: l.desa, n_tiang: (S.doc.tiang || []).filter(function (t) { return !t.dihapus; }).length, n_rumah: (S.doc.rumah || []).filter(function (x) { return !x.dihapus; }).length, server_rev: l.server_rev, _lokal: true, dibuat_oleh: l.dibuat_oleh, status_survei: l.status });
       } }) : null
@@ -2961,7 +3109,7 @@
       saringRab(); isiRab();
     }).catch(function (e) { $('isiRab').innerHTML = ''; $('isiRab').appendChild(el('div', { class: 'kosong', text: 'RAB belum bisa disiapkan: ' + e.message })); });
   }
-  $('bRabMuat').addEventListener('click', halamanRab);
+  $('bRabMuat').addEventListener('click', function () { S.paksaMuat = true; halamanRab(); });
   function saringRab() {
     var f = RAB.f, sr = $('saringRab'); sr.innerHTML = '';
     var cari = el('input', { type: 'search', placeholder: 'Cari dusun, desa, UP3...', value: f.q, 'aria-label': 'Cari lokasi RAB' });

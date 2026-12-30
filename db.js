@@ -55,7 +55,17 @@ var DB = (function () {
       t.oncomplete = function () { ok(n); }; t.onerror = function () { gagal(t.error); };
     });
   }
+  /* cari isi yang memenuhi syarat lewat kursor, paling banyak 'batas' butir: [{ k, v }] (tidak memuat seluruh toko ke memori) */
+  function cari(store, syarat, batas) {
+    batas = batas || 1e9;
+    if (!db) { var o = []; Object.keys(mem[store]).some(function (k) { if (syarat(mem[store][k], k)) o.push({ k: k, v: mem[store][k] }); return o.length >= batas; }); return Promise.resolve(o); }
+    return new Promise(function (ok, gagal) {
+      var t = db.transaction(store, 'readonly'), c = t.objectStore(store).openCursor(), o = [];
+      c.onsuccess = function () { var cur = c.result; if (!cur || o.length >= batas) return; if (syarat(cur.value, cur.key)) o.push({ k: cur.key, v: cur.value }); cur.continue(); };
+      t.oncomplete = function () { ok(o); }; t.onerror = function () { gagal(t.error); };
+    });
+  }
   function clone(v) { return v === undefined ? undefined : (v instanceof Blob ? v : JSON.parse(JSON.stringify(v))); }
 
-  return { buka: buka, get: get, put: put, del: del, all: all, hapusJika: hapusJika, pakaiMemori: function () { return !db; } };
+  return { buka: buka, get: get, put: put, del: del, all: all, hapusJika: hapusJika, cari: cari, pakaiMemori: function () { return !db; } };
 })();
